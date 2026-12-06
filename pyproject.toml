@@ -3,7 +3,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "nb-components"
+name = "nbcomponents"
 version = "0.1.0"
 description = "네이버 블로그 스마트에디터 ONE 블럭 컴포넌트 · 템플릿 · 채우기 · 발행 (PC·크롬 확장 불필요)"
 readme = "README.md"
@@ -30,16 +30,17 @@ images = ["Pillow>=10"]
 dev = ["pytest>=8", "playwright>=1.40", "mcp>=1.2", "Pillow>=10"]
 
 [project.scripts]
-nb-blog = "nb_components.cli:main"
-nb-blog-mcp = "nb_components.mcp_server:main"
+nbblog = "components.cli:main"
+nbblogmcp = "components.mcpserver:main"
 
 [tool.hatch.build.targets.wheel]
-packages = ["nb_components"]
+packages = ["components"]
 
 [tool.hatch.build.targets.sdist]
-include = ["nb_components", "tests", "examples", "README.md"]
+include = ["components", "tests", "examples", "README.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+python_files = ["test*.py"]
 addopts = "-q"
-filterwarnings = ["error::DeprecationWarning:nb_components.*"]
+filterwarnings = ["error::DeprecationWarning:components.*"]

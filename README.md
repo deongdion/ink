@@ -1,4 +1,4 @@
-# nb-components
+# nbcomponents
 
 네이버 블로그 **스마트에디터 ONE** 글을 코드로 만든다 — 블럭 컴포넌트 → 템플릿 → 채우기 → 미리보기 → 발행 → 성과 조회까지.
 
@@ -13,6 +13,7 @@
                                                    ├→ 발행(payload → Playwright)
                                                    └→ 브릿지(browser_evaluate, 보조)
 성과: 크리에이터 어드바이저(stats) · 애드포스트(adpost)
+탐색: 카테고리(categories) · 블로그 검색·글 분석(search / analyze)
 ```
 
 ---
@@ -29,11 +30,11 @@ pip install -e ".[mcp]"          # MCP 서버까지
 pip install -e ".[images]"       # 더미 사진(5조각 콜라주) 생성
 ```
 
-설치하면 `nb-blog` 명령이 생긴다. PATH 에 없으면 `python -m nb_components` 로 똑같이 쓴다.
+설치하면 `nbblog` 명령이 생긴다. PATH 에 없으면 `python -m components` 로 똑같이 쓴다.
 
 ```bash
-nb-blog --version
-nb-blog blocks
+nbblog --version
+nbblog blocks
 ```
 
 ---
@@ -41,8 +42,8 @@ nb-blog blocks
 ## 2. 5분 예제
 
 ```bash
-nb-blog example --out my-post           # content.yaml · theme.yaml · template.yaml · blocks.yaml
-nb-blog fill --template my-post/template.yaml \
+nbblog example --out my-post           # content.yaml · theme.yaml · template.yaml · blocks.yaml
+nbblog fill --template my-post/template.yaml \
              --content my-post/content.yaml \
              --out my-post/doc.json \
              --preview my-post/preview.html
@@ -51,8 +52,8 @@ nb-blog fill --template my-post/template.yaml \
 `preview.html` 을 열면 발행될 글의 모양이 보인다. 이어서:
 
 ```bash
-nb-blog payload --document my-post/doc.json --out my-post/payload.json
-nb-blog bridge-js --document my-post/doc.json --out my-post/bridge
+nbblog payload --document my-post/doc.json --out my-post/payload.json
+nbblog bridge-js --document my-post/doc.json --out my-post/bridge
 ```
 
 `payload.json` 은 네이버 편집기가 발행에 실제로 보내는 모양이고, `bridge/` 는
@@ -78,6 +79,9 @@ nb-blog bridge-js --document my-post/doc.json --out my-post/bridge
 | `publish --document … --blog-id … --mode …` | Playwright 로 발행 |
 | `stats [--interval day/week/month] …` | 크리에이터 어드바이저 성과 |
 | `adpost [--start …] [--end …]` | 애드포스트 수익·노출·클릭 |
+| `categories --blog-id ID` | 블로그 카테고리(부모·글 수·트리) |
+| `search "검색어" [--count N] [--analyze N]` | 블로그 글 검색(필요하면 상위 글 분석까지) |
+| `analyze URL…` / `analyze --keyword "검색어" --limit N` | 글 구조·디자인·템플릿 슬롯 분석 |
 | `session import/info/check` | 로그인 세션(쿠키) 관리 |
 | `login --headed` | 브라우저로 로그인하고 세션 저장 |
 | `theme list/show/export` | 테마 프리셋 보기·내보내기 |
@@ -146,8 +150,8 @@ blocks:
 ```
 
 내장 템플릿: `review` · `info` · `place` · `simple`.
-사용자 템플릿은 `~/.nb_components/templates/`(또는 `NB_TEMPLATES_DIR`)에 두면 이름으로
-불러온다. 저장은 `nb-blog template save my.yaml`.
+사용자 템플릿은 `~/.components/templates/`(또는 `NB_TEMPLATES_DIR`)에 두면 이름으로
+불러온다. 저장은 `nbblog template save my.yaml`.
 
 ### 콘텐츠 사전
 
@@ -202,17 +206,17 @@ cover: 0                     # 문구를 얹을 사진 칸
 
 ```bash
 # 1) 프리셋
-nb-blog fill --theme classic …
+nbblog fill --theme classic …
 # 2) 파일
-nb-blog theme export default --out theme.yaml
+nbblog theme export default --out theme.yaml
 #     → theme.yaml 을 고친 뒤
-nb-blog fill --theme theme.yaml …
+nbblog fill --theme theme.yaml …
 # 3) CLI 한두 값만
-nb-blog fill --theme-override body_size=fs15 --theme-override text_color=#222222 …
+nbblog fill --theme-override body_size=fs15 --theme-override text_color=#222222 …
 ```
 
 ```python
-from nb_components import Theme
+from components import Theme
 theme = Theme.default().with_values(body_size="fs15", highlight_bg="#fef3c7")
 theme.save("theme.yaml")
 ```
@@ -232,7 +236,7 @@ theme.save("theme.yaml")
 ### Python 데코레이터
 
 ```python
-from nb_components import BlockRegistry, blocks
+from components import BlockRegistry, blocks
 
 registry = BlockRegistry.builtin()
 
@@ -261,8 +265,8 @@ blocks:
 ```
 
 ```bash
-nb-blog blocks --registry blocks.yaml
-nb-blog fill --template my.yaml --registry blocks.yaml --content content.yaml
+nbblog blocks --registry blocks.yaml
+nbblog fill --template my.yaml --registry blocks.yaml --content content.yaml
 ```
 
 지원하는 단계: `text` · `head` · `quote` · `line` · `image` · `hidden` · `dummy` ·
@@ -278,18 +282,18 @@ nb-blog fill --template my.yaml --registry blocks.yaml --content content.yaml
 
 ```bash
 # ① 쿠키 붙여넣기 (가장 실용적)
-nb-blog session import --cookie "NID_AUT=…; NID_SES=…" --out storage_state.json
+nbblog session import --cookie "NID_AUT=…; NID_SES=…" --out storage_state.json
 
 # ② 환경변수
 export NAVER_NID_AUT=… NAVER_NID_SES=…
 #    또는 NAVER_COOKIE="NID_AUT=…; NID_SES=…"
 
 # ③ 화면이 있는 환경에서 직접 로그인
-nb-blog login --headed --out storage_state.json
+nbblog login --headed --out storage_state.json
 
 # 확인
-nb-blog session info --storage-state storage_state.json
-nb-blog session check --storage-state storage_state.json
+nbblog session info --storage-state storage_state.json
+nbblog session check --storage-state storage_state.json
 ```
 
 세션 파일은 `0600` 으로 저장되고 `.gitignore` 에 들어 있다. 쿠키 값은 로그·보고에
@@ -299,22 +303,22 @@ nb-blog session check --storage-state storage_state.json
 
 ```bash
 # 계획만 확인 (브라우저를 열지 않는다)
-nb-blog publish --document doc.json --blog-id deongdion \
+nbblog publish --document doc.json --blog-id deongdion \
   --mode schedule --at "2026-12-07 09:00" --category 여행 --tags "여행,준비물" \
   --visibility public --dry-run
 
 # 편집기에 넣기만 (사람이 확인하고 발행)
-nb-blog publish --document doc.json --blog-id deongdion --mode editor --headed
+nbblog publish --document doc.json --blog-id deongdion --mode editor --headed
 
 # 임시저장
-nb-blog publish --document doc.json --blog-id deongdion --mode draft \
+nbblog publish --document doc.json --blog-id deongdion --mode draft \
   --images images.json --storage-state storage_state.json
 
 # 즉시 발행 / 예약 발행
-nb-blog publish --document doc.json --blog-id deongdion --mode publish \
+nbblog publish --document doc.json --blog-id deongdion --mode publish \
   --category 여행 --tags "여행,준비물" --visibility public \
   --images images.json --storage-state storage_state.json
-nb-blog publish --document doc.json --blog-id deongdion --mode schedule \
+nbblog publish --document doc.json --blog-id deongdion --mode schedule \
   --at "2026-12-07 09:00" --category 여행 --images images.json
 ```
 
@@ -355,7 +359,7 @@ nb-blog publish --document doc.json --blog-id deongdion --mode schedule \
 도구만 있는 환경을 위한 보조 수단이며, 역시 `chrome.*` 를 쓰지 않는 순수 페이지 JS다.
 
 ```bash
-nb-blog bridge-js --document doc.json --out bridge
+nbblog bridge-js --document doc.json --out bridge
 # bridge/bridge.js · payload.json · scripts.json · RUN.md
 ```
 
@@ -369,7 +373,7 @@ await window.__NB.runDialog({category, tags, visibility, date, hour, minute})
 ```
 
 `RUN.md` 에 차례와 인자가 적혀 있다. 업로드 기록을 받았으면
-`nb-blog payload --document doc.json --uploads uploads.json` 으로 발행 폼을 만들고
+`nbblog payload --document doc.json --uploads uploads.json` 으로 발행 폼을 만들고
 `replaceDocument` 에 넘기면 된다.
 
 ---
@@ -386,12 +390,12 @@ X-CA-Ts    = epoch ms,  X-CA-Nonce = uuid4
 ```
 
 ```bash
-nb-blog stats --interval day --days 7 --storage-state storage_state.json
-nb-blog stats --interval week --date 2026-11-30
-nb-blog stats --channels
-nb-blog stats --raw-path /integrated-analysis/view-count \
+nbblog stats --interval day --days 7 --storage-state storage_state.json
+nbblog stats --interval week --date 2026-11-30
+nbblog stats --channels
+nbblog stats --raw-path /integrated-analysis/view-count \
   --param interval=day --param startDate=2026-12-01 --param endDate=2026-12-05
-nb-blog stats --include views,popular,keywords --out stats.json
+nbblog stats --include views,popular,keywords --out stats.json
 ```
 
 응답에는 `views`(조회수 시계열·합), `visitors`, `popular`, `keywords`, `referrers`,
@@ -434,10 +438,10 @@ nb-blog stats --include views,popular,keywords --out stats.json
 | 지급 내역 | `/api/report/payment?startDate&endDate&publisherId` |
 
 ```bash
-nb-blog adpost --start 2026-12-01 --end 2026-12-05 --storage-state storage_state.json
-nb-blog adpost --report sales --start 2026-12-01 --end 2026-12-05
-nb-blog adpost --report media
-nb-blog adpost --report table --table-of revenue     # API 가 막힐 때 화면 표 읽기
+nbblog adpost --start 2026-12-01 --end 2026-12-05 --storage-state storage_state.json
+nbblog adpost --report sales --start 2026-12-01 --end 2026-12-05
+nbblog adpost --report media
+nbblog adpost --report table --table-of revenue     # API 가 막힐 때 화면 표 읽기
 ```
 
 응답: `sales{impressions, clicks, ctr, sales, rows}` · `revenue{revenue, rows}` ·
@@ -446,10 +450,86 @@ nb-blog adpost --report table --table-of revenue     # API 가 막힐 때 화면
 
 ---
 
-## 12. MCP
+## 12. 카테고리 — 글을 넣을 자리
 
 ```bash
-nb-blog mcp          # 또는 nb-blog-mcp / python -m nb_components.mcp_server
+nbblog categories --blog-id deongdion
+```
+
+`https://m.blog.naver.com/api/blogs/{blogId}/category-list` 를 읽는다. 공개 블로그는
+로그인 없이 열리고, 이웃공개·비공개 블로그는 `--storage-state` 또는 `--cookie` 를 준다.
+응답에는 `flat`(평면 목록)과 `tree`(부모-자식)가 함께 온다.
+
+이름이 겹치는 하위 분류를 구분할 수 있게 `parentNo`·`parentName`·`depth`·`path` 를
+항상 채운다 — 예를 들어 `아시아` 는 `항공권 정보 > 아시아`(14)와
+`여행지 소개 > 아시아`(13)로 나뉜다.
+
+```json
+{
+  "no": "14",
+  "name": "아시아",
+  "parentNo": "12",
+  "parentName": "항공권 정보",
+  "depth": 1,
+  "path": "항공권 정보 > 아시아",
+  "openYn": true,
+  "postCount": 8
+}
+```
+
+발행할 때는 `--category-no 14` 처럼 번호를 주거나,
+`--category "아시아" --category-parent "항공권 정보"` 처럼 이름을 준다.
+
+---
+
+## 13. 검색과 글 분석 — 남의 글에서 뼈대를 뽑는다
+
+```bash
+nbblog search "겨울 일본 여행 준비물" --count 10
+nbblog search "겨울 일본 여행 준비물" --count 5 --analyze 2
+nbblog analyze https://blog.naver.com/deongdion/224506194118
+nbblog analyze --keyword "겨울 일본 여행 준비물" --limit 3
+```
+
+**검색**은 `section.blog.naver.com/ajax/SearchList.naver` 를 쓴다(제목·주소·블로그·
+작성자·작성일·요약·썸네일). 이 주소가 막히거나 0건이면 `search.naver.com` 통합검색
+HTML 에서 블로그 글 링크를 걷어내는 쪽으로 자동으로 넘어간다(`--mode naver` 로 강제).
+
+**글 하나 분석**은 `m.blog.naver.com/{blogId}/{logNo}` 를 읽어 다음을 낸다.
+
+* 메타: 제목·blogId·logNo·작성일·카테고리·태그
+* 본문 통계: 공백 포함/제외 글자수, 문단, 블럭, 사진, 표(행·칸), 인용구, 구분선,
+  스티커, 링크 카드, 지도, 동영상, 해시태그
+* 디자인: 서체(`se-ff-*`)·글자 크기(`se-fs-*`)·색 빈도, 가장 많이 쓴 서체/크기
+* 주소: 본문 링크 전체와 지도 링크만 따로
+* **`inferredSlots`**: 블럭 순서를 이 패키지의 템플릿 슬롯으로 그대로 옮긴 것
+  (`['text(head)', 'text', 'image', 'table', …]`), 그리고 그것을 담은 `template`
+  (그대로 `nbblog template save` 에 넘길 수 있다)
+
+```json
+{
+  "title": "겨울 일본 여행 준비물 체크리스트",
+  "stats": {"chars": 883, "paragraphs": 30, "images": 2, "tables": 1, "headings": 3},
+  "design": {"dominantFont": "nanumsquare", "dominantSize": "fs16"},
+  "inferredSlots": ["text(head)", "text", "image", "text(section)", "table", "hashtags"],
+  "template": {"name": "deongdion-224506194118", "blocks": ["…"]}
+}
+```
+
+**검색 묶음 분석**(`--keyword`)은 상위 글 여러 개를 읽어 평균 글자수·문단·사진·표,
+가장 흔한 슬롯 순서(`commonPattern`), 공통 앞부분(`commonPrefix`), 많이 쓴 서체·크기·
+색·태그를 요약한다. 글 하나가 실패해도 나머지는 계속 읽고 실패한 주소만 `ok: false`
+로 남긴다.
+
+`analyze` 는 기본으로 본문 전문을 빼고 300자 미리보기만 준다 — 전문이 필요하면
+`--text` 를 붙인다.
+
+---
+
+## 14. MCP
+
+```bash
+nbblog mcp          # 또는 nbblogmcp / python -m components.mcpserver
 ```
 
 `mcp` 패키지가 없으면 설치 안내를 내고 끝난다(핵심 기능은 설치 없이 CLI/모듈로 동작).
@@ -457,15 +537,16 @@ nb-blog mcp          # 또는 nb-blog-mcp / python -m nb_components.mcp_server
 도구: `list_blocks` · `list_templates_tool` · `get_template` · `build_document` ·
 `fill_document` · `save_template_tool` · `publish_payload` · `preview_document` ·
 `export_browser_bridge` · `publish_document_tool` · `get_blog_stats` ·
-`get_blog_channels` · `get_ca_raw` · `get_adpost_stats` · `get_session_info`.
+`get_blog_channels` · `get_ca_raw` · `get_adpost_stats` · `get_blog_categories` ·
+`search_blogs` · `analyze_blog_post` · `analyze_blog_keyword` · `get_session_info`.
 
 ---
 
-## 13. Python 모듈로 쓰기
+## 15. Python 모듈로 쓰기
 
 ```python
-from nb_components import Theme, fill
-from nb_components.publish_form import to_publish_document
+from components import Theme, fill
+from components.publishform import to_publish_document
 
 result = fill(
     "review",
@@ -480,7 +561,7 @@ payload = to_publish_document(document, uploads={}, signs={})
 발행:
 
 ```python
-from nb_components.publish import NaverBlogPublisher, PublishPlan
+from components.publish import NaverBlogPublisher, PublishPlan
 
 with NaverBlogPublisher("deongdion", storage_state="storage_state.json") as publisher:
     result = publisher.run(
@@ -494,31 +575,53 @@ with NaverBlogPublisher("deongdion", storage_state="storage_state.json") as publ
 통계:
 
 ```python
-from nb_components.analytics import CAClient, blog_stats
+from components.analytics import CAClient, blog_stats
 
 with CAClient(storage_state="storage_state.json") as client:
     report = blog_stats(client, interval="week", days=4)
     print(report["views"]["total"], report["popular"][:3])
 ```
 
+카테고리·검색·글 분석:
+
+```python
+from components.categories import fetch_categories
+from components.research import analyze_post, analyze_search, search_blogs
+
+categories = fetch_categories("deongdion")
+print([item["path"] for item in categories["flat"]])
+
+found = search_blogs("겨울 일본 여행 준비물", count=5)
+for item in found["items"]:
+    print(item["title"], item["url"])
+
+post = analyze_post(found["items"][0]["url"])
+print(post["stats"], post["inferredSlots"])
+
+report = analyze_search("겨울 일본 여행 준비물", limit=3)
+print(report["summary"]["commonPattern"])
+```
+
 ---
 
-## 14. 보안과 주의
+## 16. 보안과 주의
 
 * **세션 파일에는 로그인 쿠키가 들어 있다.** `storage_state.json` 은 `0600` 으로
   저장되고 `.gitignore` 에 있다. 남에게 보내지 말고, 필요 없으면 지운다.
 * 이 도구는 **본인 계정의 본인 데이터**만 다룬다. 남의 블로그·계정을 긁는 데 쓰지 않는다.
+  검색·분석은 공개된 글을 한두 건씩 읽는 용도다 — 대량 수집·반복 호출은 하지 않는다
+  (`analyze --limit` 으로 개수를 줄이고, 코드에서는 `delay` 로 간격을 둔다).
 * 발행은 되돌리기 어렵다. 처음에는 `--mode editor` 또는 `--dry-run` 으로 확인하고,
   `--mode draft` 로 임시저장해 본 뒤 발행하는 편이 안전하다.
 * 네이버 화면·API 는 예고 없이 바뀐다. 셀렉터가 안 맞으면 발행은 **누르기 전에**
-  멈추고 이유를 말한다. 그때 `nb-blog publish --mode editor --headed` 로 화면을 보며
+  멈추고 이유를 말한다. 그때 `nbblog publish --mode editor --headed` 로 화면을 보며
   확인하면 된다.
 * 발행 자동화는 네이버 이용약관과 계정 상태의 영향을 받는다. 과도한 연속 발행을
   피하고 `--dwell` 로 간격을 둔다.
 
 ---
 
-## 15. 개발
+## 17. 개발
 
 ```bash
 pip install -e .
@@ -530,29 +633,36 @@ python -m pytest -q
 문법은 Playwright 동봉 node 로 `--check` 한다(없으면 건너뜀).
 
 ```
-nb_components/
-  blocks.py        SE 블럭 골격 (실측 모양)
-  tables.py        표 · 마크다운 표 변환
-  registry.py      커스텀 블럭 레지스트리
-  templates.py     템플릿 문법 · 내장 템플릿 · 보관함
-  theme.py         테마(default/classic) · 적용
-  fill.py          템플릿 + 콘텐츠 → 문서
-  publish_form.py  문서 → 발행 폼 (publish-form.ts 이식)
-  publish.py       Playwright 발행기
-  browser.py       Playwright 세션 껍데기
-  session.py       로그인 세션(쿠키/storage_state)
-  analytics.py     크리에이터 어드바이저
-  adpost.py        애드포스트
-  js_bridge.py     browser_evaluate 용 JS 조각
-  bridge/nb_bridge.js  페이지 안에서 도는 순수 JS
-  preview.py       HTML 미리보기
-  cli.py / mcp_server.py
-  presets/         내장 템플릿 YAML
+components/
+  blocks.py         SE 블럭 골격 (실측 모양)
+  tables.py         표 · 마크다운 표 변환
+  registry.py       커스텀 블럭 레지스트리
+  templates.py      템플릿 문법 · 내장 템플릿 · 보관함
+  theme.py          테마(default/classic) · 적용
+  fill.py           템플릿 + 콘텐츠 → 문서
+  publishform.py    문서 → 발행 폼 (publish-form.ts 이식)
+  publish.py        Playwright 발행기
+  browser.py        Playwright 세션 껍데기
+  session.py        로그인 세션(쿠키/storage_state)
+  analytics.py      크리에이터 어드바이저
+  adpost.py         애드포스트
+  categories.py     블로그 카테고리(부모·글 수·트리)
+  research.py       블로그 검색 · 글 구조/디자인 분석 · 슬롯 역추출
+  net.py            네이버 HTTP 한 곳(가드 JSON·쿠키·타임아웃)
+  jsbridge.py       browser_evaluate 용 JS 조각
+  bridge/bridge.js  페이지 안에서 도는 순수 JS
+  preview.py        HTML 미리보기
+  cli.py / mcpserver.py
+  presets/          내장 템플릿 YAML
 ```
+
+파일·폴더 이름에는 하이픈(`-`)과 언더바(`_`)를 쓰지 않는다. 파이썬이 강제하는
+`__init__.py`·`__main__.py` 만 예외다. 테스트 파일도 `tests/testcategories.py` 처럼
+`test*.py` 로 두고 `pyproject.toml` 의 `python_files` 로 잡는다.
 
 ---
 
-## 16. 참고
+## 18. 참고
 
 이 패키지의 문서 모델·발행 절차는 MachineManager 의 실측 구현
 (`backend/app/se/build.py`, `backend/app/tables.py`,

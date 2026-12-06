@@ -7,8 +7,8 @@ from typing import Any, Callable, Mapping
 
 import pytest
 
-from nb_components import fill as fill_module
-from nb_components.theme import Theme
+from components import fill as fill_module
+from components.theme import Theme
 
 
 @pytest.fixture()
