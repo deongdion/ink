@@ -7,6 +7,56 @@
 > 네이버 글쓰기 화면을 직접 열어 조작하고, 로그인은 `storage_state.json`(쿠키)만 있으면
 > 된다. `chrome.*` API 나 사용자 컴퓨터의 로컬 데몬에 기대는 코드는 한 줄도 없다.
 
+## 피클(AI 에이전트)에 바로 넣어 쓰는 법
+
+이 저장소는 **다른 사람의 피클이 받자마자** 쓰도록 만들었다. 개인 아이디·블로그
+스타일은 코드에 박혀 있지 않으니, 아래 다섯 단계만 채우면 첫 글까지 간다.
+**에이전트용 전문 대본은 [`PICKLE.md`](PICKLE.md)** 에 있고(브랜딩 맞추기·발행 전
+검수 기준·실패했을 때의 대처 포함), 이 절은 그 요약이다.
+
+```bash
+# 1) 설치 — 핵심 + 발행(Playwright)
+pip install -e ".[publish]"
+playwright install chromium
+
+# 2) 내 블로그 아이디를 한 번만 정한다 — 아래 명령들이 이 값을 쓴다 (또는 --blog-id)
+export NB_BLOG_ID=myblog            # ← 본인 아이디로
+
+# 3) 로그인 세션 — 브라우저 쿠키를 storage_state.json 으로
+nbblog session import --cookie "NID_AUT=…; NID_SES=…" --out storage_state.json
+nbblog session check --storage-state storage_state.json
+
+# 4) 내 브랜딩 — 이미 쓰는 내 글의 폰트·색을 theme.yaml 로 옮긴다 (PICKLE.md 3단계)
+nbblog theme export default --out theme.yaml     # 값만 바꾸면 그 사람의 모양
+
+# 5) 키워드 → 작성 → 검수 → 발행 → 성과
+nbblog keyword "겨울 일본 여행 준비물" --verify
+nbblog fill --template review --content content.yaml --theme theme.yaml \
+             --out doc.json --preview preview.html
+nbblog audit --content content.yaml --keyword "겨울 일본 여행 준비물"   # 90점 넘어야 발행
+nbblog publish --document doc.json --mode draft --storage-state storage_state.json
+nbblog stats --days 7 --storage-state storage_state.json
+```
+
+* 처음 발행은 `--dry-run`(계획만) → `--mode draft`(임시저장) → `--mode publish` 순서로.
+* 모든 명령은 JSON 한 덩어리를 낸다 — `ok: false` 면 `error` 를 읽고 멈춘다.
+* `audit` 이 90점 아래면 발행하지 않는다(exit 3). 점수 기준은 `components/audit.py`.
+* 브랜딩은 **각자 알아서** — `Theme.default()` 는 특정 블로그가 아니라 스마트에디터 ONE 의
+  무난한 기본값이고, 폰트·제목/소제목/본문 크기·색·형광펜·강조·표 색·인용구/구분선 모양을
+  `theme.yaml` 한 장으로 바꾼다(6장).
+
+## 목차
+
+| | | |
+| --- | --- | --- |
+| [1. 설치](#1-설치) | [2. 5분 예제](#2-5분-예제) | [3. CLI](#3-cli) |
+| [4. 블럭](#4-블럭) | [5. 템플릿](#5-템플릿) | [6. 테마·브랜딩](#6-테마--내-브랜딩으로-바꾸기) |
+| [7. 커스텀 블럭](#7-커스텀-블럭) | [8. 발행](#8-발행--playwright-pc확장-불필요) | [9. 브릿지](#9-브릿지--browser_evaluate-보조-수단) |
+| [10. 성과](#10-블로그-성과--크리에이터-어드바이저) | [11. 애드포스트](#11-애드포스트--예상-수익노출클릭) | [12. 카테고리](#12-카테고리--글을-넣을-자리) |
+| [13. 검색·글 분석](#13-검색과-글-분석--남의-글에서-뼈대를-뽑는다) | [14. 서로이웃](#14-서로이웃--nbblog-neighbors) | [15. MCP](#15-mcp) |
+| [16. Python 모듈](#16-python-모듈로-쓰기) | [17. 보안과 주의](#17-보안과-주의) | [18. 개발](#18-개발) |
+| [19. 참고](#19-참고) | [PICKLE.md](PICKLE.md) | |
+
 ```
 블럭(blocks) → 템플릿(templates) → 채우기(fill) → 문서(SE JSON)
                                                    ├→ 미리보기(preview.html)
@@ -74,6 +124,7 @@ nbblog bridge-js --document my-post/doc.json --out my-post/bridge
 | `template list` / `show NAME` / `validate NAME…` | 템플릿 보기·검사 |
 | `template build NAME --out doc.json [--image-slots N]` | 빈 문서(슬롯 지도 포함) 만들기 |
 | `template save FILE --out PATH` | 템플릿 저장(사용자 폴더 또는 지정 경로) |
+| `template path` | 사용자 템플릿 폴더 경로 |
 | `fill --template … --content … --out …` | 템플릿 + 콘텐츠 → 완성 문서 |
 | `preview --document doc.json --out preview.html` | 브라우저 미리보기 |
 | `payload --document doc.json [--uploads …] [--signs …]` | 발행 폼 문서 만들기 |
@@ -88,6 +139,7 @@ nbblog bridge-js --document my-post/doc.json --out my-post/bridge
 | `keyword "씨앗" [--with-word "방법,후기"]` | 네이버·구글 자동완성으로 키워드 확장 |
 | `keyword "키워드" --verify` | 문서 수·상위 글 품질·(키가 있으면) 검색량 → 황금키워드 점수·등급 |
 | `neighbors list --all` | 내 이웃·서로이웃 목록 |
+| `neighbors groups` | 이웃 그룹 |
 | `neighbors requests --blog-id ID` | 받은 서로이웃 신청(수락 대기) |
 | `neighbors posts [--rss] [--blogs a,b]` | 이웃 새 글(섹션 ajax 또는 RSS) |
 | `neighbors add/accept/reject ID… [--dry-run]` | 서로이웃 신청·수락·거절(한도·중복·대기 가드) |
@@ -100,18 +152,24 @@ nbblog bridge-js --document my-post/doc.json --out my-post/bridge
 공통 옵션: `--theme default|classic|파일`, `--theme-override key=value`,
 `--registry 커스텀블럭.yaml`(여러 번), `--out`.
 
+환경변수: `NB_BLOG_ID`(내 블로그 아이디 — `--blog-id` 를 매번 안 써도 된다),
+`NB_TEMPLATES_DIR`(사용자 템플릿 폴더), `NB_STORAGE_STATE`(세션 파일),
+`NB_NEIGHBORS_DAILY_LIMIT`·`NB_NEIGHBORS_STATE`(서로이웃 한도·활동 기록),
+`NB_CA_*`(크리에이터 어드바이저 경로 덮어쓰기), `NAVER_AD_API_KEY`·`NAVER_AD_SECRET_KEY`·
+`NAVER_AD_CUSTOMER_ID`(키워드 검색량).
+
 ---
 
 ## 4. 블럭
 
-스마트에디터 ONE 문서는 `@ctype` 을 가진 컴포넌트 목록이다. 이 패키지는 실측으로
-확인한 모양(`MachineManager backend/app/se/build.py`)을 그대로 만든다.
+스마트에디터 ONE 문서는 `@ctype` 을 가진 컴포넌트 목록이다. 이 패키지는 2026-12-06
+시점에 네이버 편집기가 실제로 주고받는 모양을 실측해 그대로 만든다.
 
 | 슬롯 | 컴포넌트 | 설명 |
 | --- | --- | --- |
 | `text` | `text` | 본문. 줄바꿈 하나가 문단 하나 |
-| `text(head)` | `text` | 첫 줄을 소제목으로 (`fs19` 굵게) |
-| `text(section)` | `text` | 첫 줄을 큰 섹션 제목으로 (`fs34` 굵게) |
+| `text(head)` | `text` | 첫 줄을 소제목으로 (`head_size`=fs19 굵게) |
+| `text(section)` | `text` | 첫 줄을 큰 섹션 제목으로 (`title_size`=fs24 굵게) |
 | `quote(default_center)` | `quotation` | 인용구. 모양 + 정렬 접미사 |
 | `image` | `image` | 사진 한 장 |
 | `hidden` | `image` | 네이버 사진 주소를 그대로 가리키는 사진(업로드 안 함) |
@@ -185,31 +243,51 @@ cover: 0                     # 문구를 얹을 사진 칸
 
 * 본문에 `| a | b |` 마크다운 표가 있으면 그 칸 **바로 뒤**에 표 블럭이 생긴다.
 * 효과를 얹으려면 조각 목록으로 넘긴다:
-  `texts: [[{text: "굵게", style: {bold: true, color: "#333d4b"}}]]`.
+  `texts: [[{text: "굵게", style: {bold: true, color: "#333333"}}]]`.
 * 빈 자리는 `unfilled` 로 돌아온다 — `--strict` 면 exit code 2.
 
 ---
 
-## 6. 테마 — 기본 디자인과 쉬운 수정
+## 6. 테마 — 내 브랜딩으로 바꾸기
 
-기본 테마(`default`)는 deongdion 블로그의 실제 글
-[224408769532](https://blog.naver.com/deongdion/224408769532) 에서 읽은 스타일이다.
+테마는 **그 사람의 브랜딩**이다. `Theme.default()` 는 특정 블로그가 아니라 스마트에디터
+ONE 의 무난한 기본값이고(검은 본문·회색 표 테두리), 쓰는 사람의 블로그에 맞추는 일은
+`theme.yaml` 한 장을 고치는 것으로 끝난다.
 
 | 값 | 기본값 | 대응 |
 | --- | --- | --- |
-| `font_family` | `nanumsquare` | `se-ff-nanumsquare` |
-| `title_size` | `fs34` | 본문 속 섹션 제목 |
-| `head_size` | `fs19` | 소제목 |
-| `body_size` | `fs16` | 본문 |
+| `font_family` | `nanumsquare` | `se-ff-nanumsquare` (nanumgothic·nanummyeongjo 등) |
+| `title_size` | `fs24` | 본문 속 섹션 제목 (`text(section)`) |
+| `head_size` | `fs19` | 소제목 (`text(head)`) |
+| `body_size` | `fs15` | 본문 |
 | `note_size` | `fs13` | 각주·캡션 |
-| `text_color` | `#333d4b` | 본문·제목 글자 |
-| `muted_color` | `#5f6b7b` | 각주·캡션 |
-| `highlight_bg` | `#dcebfd` | 형광펜 배경 |
-| `table_border_color` | `#dde2e6` | 표 테두리(미리보기) |
-| `table_header_bg` | `#f0f2f3` | 표 머리글 배경 |
-| `table_header_color` | `#333d4b` | 표 머리글 글자 |
-| `table_cell_color` | `#4e5968` | 표 본문 셀 글자 |
+| `text_color` | `#000000` | 본문·제목 글자 |
+| `muted_color` | `#666666` | 각주·캡션 |
+| `highlight_bg` / `highlight_color` | `#fff3c4` / `#000000` | `==형광펜==` |
+| `strong_color` | `#2563eb` | `**강조**` |
+| `table_border_color` | `#e5e5e5` | 표 테두리(미리보기) |
+| `table_header_bg` | `#f2f2f2` | 표 머리글 배경 |
+| `table_header_color` | `#000000` | 표 머리글 글자 |
+| `table_cell_color` | `#333333` | 표 본문 셀 글자 |
+| `table_cell_height` | `40` | 표 행 높이 |
 | `quote_layout` / `line_layout` | `default_center` / `line5` | 인용구·구분선 기본 모양 |
+| `title_align` / `heading_align` / `body_align` / `image_align` | `left` / `left` / `left` / `center` | 정렬 |
+| `heading_bold` / `heading_number` | `true` / `false` | 소제목 굵게·번호 |
+| `post_title_size` / `link_size` / `link_color` | `null` | 비우면 편집기 기본 |
+
+**내 브랜딩으로 맞추는 순서** (에이전트는 이 순서대로 하면 된다):
+
+1. 이미 쓰는 내 글 하나를 분석한다 — 폰트·크기·색이 숫자로 나온다.
+   ```bash
+   nbblog analyze https://blog.naver.com/myblog/123456789012 --out mypost.json
+   ```
+   `design.dominantFont` · `dominantSize` · 색 빈도가 `theme.yaml` 에 그대로 들어갈 값이다.
+2. 기본값을 파일로 내려 고칠 값만 바꾼다.
+   ```bash
+   nbblog theme export default --out theme.yaml
+   # font_family, body_size, text_color, highlight_bg, table_* 를 내 글에 맞게
+   ```
+3. `--preview` 로 한 번 그려 보고, 실제 발행은 `--mode draft` 로 먼저 확인한다.
 
 바꾸는 길은 셋이고 결과는 같다.
 
@@ -221,7 +299,7 @@ nbblog theme export default --out theme.yaml
 #     → theme.yaml 을 고친 뒤
 nbblog fill --theme theme.yaml …
 # 3) CLI 한두 값만
-nbblog fill --theme-override body_size=fs15 --theme-override text_color=#222222 …
+nbblog fill --theme-override body_size=fs15 --theme-override text_color='#222222' …
 ```
 
 ```python
@@ -230,7 +308,7 @@ theme = Theme.default().with_values(body_size="fs15", highlight_bg="#fef3c7")
 theme.save("theme.yaml")
 ```
 
-프리셋: `default`(224408769532 스타일) · `classic`(nanumgothic·연회색 표).
+프리셋: `default`(범용 기본) · `classic`(nanumgothic·연회색 표).
 
 > 표 **테두리 색**은 문서 모델에 싣지 않는다(네이버가 모르는 열쇠는 발행 거부 위험).
 > 미리보기에만 반영되고, 실제 표는 네이버 기본 가는선으로 나간다. 머리글 배경·셀
@@ -287,6 +365,8 @@ nbblog fill --template my.yaml --registry blocks.yaml --content content.yaml
 
 ### 8.1 로그인 세션
 
+블로그 아이디는 `export NB_BLOG_ID=myblog` 로 한 번 정해 두면 `--blog-id` 를 빼도 된다.
+
 세 가지 길, 모두 같은 `storage_state.json` 을 만든다.
 
 ```bash
@@ -312,22 +392,22 @@ nbblog session check --storage-state storage_state.json
 
 ```bash
 # 계획만 확인 (브라우저를 열지 않는다)
-nbblog publish --document doc.json --blog-id deongdion \
+nbblog publish --document doc.json --blog-id myblog \
   --mode schedule --at "2026-12-07 09:00" --category 여행 --tags "여행,준비물" \
   --visibility public --dry-run
 
 # 편집기에 넣기만 (사람이 확인하고 발행)
-nbblog publish --document doc.json --blog-id deongdion --mode editor --headed
+nbblog publish --document doc.json --blog-id myblog --mode editor --headed
 
 # 임시저장
-nbblog publish --document doc.json --blog-id deongdion --mode draft \
+nbblog publish --document doc.json --blog-id myblog --mode draft \
   --images images.json --storage-state storage_state.json
 
 # 즉시 발행 / 예약 발행
-nbblog publish --document doc.json --blog-id deongdion --mode publish \
+nbblog publish --document doc.json --blog-id myblog --mode publish \
   --category 여행 --tags "여행,준비물" --visibility public \
   --images images.json --storage-state storage_state.json
-nbblog publish --document doc.json --blog-id deongdion --mode schedule \
+nbblog publish --document doc.json --blog-id myblog --mode schedule \
   --at "2026-12-07 09:00" --category 여행 --images images.json
 ```
 
@@ -462,7 +542,7 @@ nbblog adpost --report table --table-of revenue     # API 가 막힐 때 화면 
 ## 12. 카테고리 — 글을 넣을 자리
 
 ```bash
-nbblog categories --blog-id deongdion
+nbblog categories --blog-id myblog
 ```
 
 `https://m.blog.naver.com/api/blogs/{blogId}/category-list` 를 읽는다. 공개 블로그는
@@ -496,7 +576,7 @@ nbblog categories --blog-id deongdion
 ```bash
 nbblog search "겨울 일본 여행 준비물" --count 10
 nbblog search "겨울 일본 여행 준비물" --count 5 --analyze 2
-nbblog analyze https://blog.naver.com/deongdion/224506194118
+nbblog analyze https://blog.naver.com/myblog/123456789012
 nbblog analyze --keyword "겨울 일본 여행 준비물" --limit 3
 
 # 발행 전 자가진단 — 얇은 글·문단 길이·키워드 배치·소제목·낚시성 제목을 잡는다
@@ -528,9 +608,9 @@ HTML 에서 블로그 글 링크를 걷어내는 쪽으로 자동으로 넘어�
 {
   "title": "겨울 일본 여행 준비물 체크리스트",
   "stats": {"chars": 883, "paragraphs": 30, "images": 2, "tables": 1, "headings": 3},
-  "design": {"dominantFont": "nanumsquare", "dominantSize": "fs16"},
+  "design": {"dominantFont": "nanumsquare", "dominantSize": "fs15"},
   "inferredSlots": ["text(head)", "text", "image", "text(section)", "table", "hashtags"],
-  "template": {"name": "deongdion-224506194118", "blocks": ["…"]}
+  "template": {"name": "myblog-123456789012", "blocks": ["…"]}
 }
 ```
 
@@ -544,7 +624,7 @@ HTML 에서 블로그 글 링크를 걷어내는 쪽으로 자동으로 넘어�
 
 ### 키워드 검증 — `keyword --verify`
 
-자료(`pdf/2-3` 14~15장)가 말하는 '반드시 검증하라'는 세 가지를 한 번에 낸다.
+`pdf/023네이버블로그수익화월2000만원완전가이드.md` 14~15장이 말하는 '반드시 검증하라'는 세 가지를 한 번에 낸다.
 
 * **문서 수** — 블로그 탭 검색의 전체 건수. 섹션 검색이 **1,000건에서 잘리므로**
   그 이상은 `1,000개 이상`으로 표시하고, 점수도 '많음'으로 보수적으로 잡는다
@@ -578,14 +658,15 @@ HTML 에서 블로그 글 링크를 걷어내는 쪽으로 자동으로 넘어�
 
 ## 14. 서로이웃 — `nbblog neighbors`
 
-`pdf/2-3` · `pdf/01 PART 9` 가 말하는 '이웃 관리'를 명령으로 만든 것이다. 섹션
+`pdf/023네이버블로그수익화월2000만원완전가이드.md` · `pdf/01AI블로그로한달만에월700만원.md` PART 9 가
+말하는 '이웃 관리'를 명령으로 만든 것이다. 섹션
 화면이 실제로 부르는 ajax 주소를 그대로 쓰므로 Playwright 없이도 읽고 쓴다
 (로그인 쿠키만 있으면 된다 — 8.1장).
 
 ```bash
 nbblog neighbors list --all                 # 내 이웃·서로이웃 목록(전체 페이지)
 nbblog neighbors groups                     # 이웃 그룹
-nbblog neighbors requests --blog-id deongdion   # 받은 서로이웃 신청(수락 대기)
+nbblog neighbors requests --blog-id myblog   # 받은 서로이웃 신청(수락 대기)
 nbblog neighbors posts                      # 이웃 새 글(섹션 ajax · 읽음 표시 포함)
 nbblog neighbors posts --rss                # 이웃 블로그 RSS 로 모으기(로그인 없이도 됨)
 nbblog neighbors posts --rss --blogs a,b --per-blog 3
@@ -594,7 +675,7 @@ nbblog neighbors posts --rss --blogs a,b --per-blog 3
 nbblog neighbors add someone another --dry-run
 nbblog neighbors add someone --limit 10 --delay 5
 nbblog neighbors accept asker --dry-run       # 받은 신청 수락
-nbblog neighbors reject asker --blog-id deongdion   # 거절(관리 화면에서 누름)
+nbblog neighbors reject asker --blog-id myblog   # 거절(관리 화면에서 누름)
 ```
 
 **읽는 주소(2026-12-06 사이트 번들에서 확인)**
@@ -663,7 +744,7 @@ payload = to_publish_document(document, uploads={}, signs={})
 ```python
 from components.publish import NaverBlogPublisher, PublishPlan
 
-with NaverBlogPublisher("deongdion", storage_state="storage_state.json") as publisher:
+with NaverBlogPublisher("myblog", storage_state="storage_state.json") as publisher:
     result = publisher.run(
         document,
         PublishPlan(mode="draft", category="여행", tags=["여행"]),
@@ -688,7 +769,7 @@ with CAClient(storage_state="storage_state.json") as client:
 from components.categories import fetch_categories
 from components.research import analyze_post, analyze_search, search_blogs
 
-categories = fetch_categories("deongdion")
+categories = fetch_categories("myblog")
 print([item["path"] for item in categories["flat"]])
 
 found = search_blogs("겨울 일본 여행 준비물", count=5)
@@ -757,12 +838,15 @@ components/
   tables.py         표 · 마크다운 표 변환
   registry.py       커스텀 블럭 레지스트리
   templates.py      템플릿 문법 · 내장 템플릿 · 보관함
-  theme.py          테마(default/classic) · 적용
+  theme.py          테마(범용 default/classic) · 브랜딩 적용
   fill.py           템플릿 + 콘텐츠 → 문서
-  publishform.py    문서 → 발행 폼 (publish-form.ts 이식)
+  publishform.py    문서 → 발행 폼
   publish.py        Playwright 발행기
   browser.py        Playwright 세션 껍데기
   session.py        로그인 세션(쿠키/storage_state)
+  audit.py          발행 전 품질·SEO 자가진단 (로컬, 소제목=굵은글/인용구+구분선)
+  keywords.py       키워드 자동완성 확장 · --verify 검증
+  neighbors.py      서로이웃 목록·신청·수락·이웃 새 글
   analytics.py      크리에이터 어드바이저
   adpost.py         애드포스트
   categories.py     블로그 카테고리(부모·글 수·트리)
@@ -771,8 +855,12 @@ components/
   jsbridge.py       browser_evaluate 용 JS 조각
   bridge/bridge.js  페이지 안에서 도는 순수 JS
   preview.py        HTML 미리보기
-  cli.py / mcpserver.py
+  cli.py / mcpserver.py / ids.py
   presets/          내장 템플릿 YAML
+examples/           예시 콘텐츠·테마·템플릿·발행 계획 (nbblog example 로도 생성)
+pdf/                블로그 운영 자료 정리 노트 (개인 학습용, 재배포 금지)
+tests/              pytest (네트워크·브라우저 없이)
+PICKLE.md           에이전트용 실전 워크플로우
 ```
 
 파일·폴더 이름에는 하이픈(`-`)과 언더바(`_`)를 쓰지 않는다. 파이썬이 강제하는
@@ -783,8 +871,11 @@ components/
 
 ## 19. 참고
 
-이 패키지의 문서 모델·발행 절차는 MachineManager 의 실측 구현
-(`backend/app/se/build.py`, `backend/app/tables.py`,
-`extension/src/naver/publish-form.ts`, `extension/src/naver/editor-insert.ts`,
-`extension/src/report/collector.ts`)을 옮긴 것이다. 원본은 확장 프로그램용이었고,
-이 패키지는 **확장·사용자 PC 없이** 같은 일을 하도록 다시 묶었다.
+* 문서 모델·발행 폼·에디터 삽입 절차는 2026-12-06 시점의 네이버 스마트에디터 ONE
+  동작을 실측해 옮긴 것이다. 확장 프로그램 없이, 서버/샌드박스에서 같은 일을 한다는
+  것이 이 패키지의 전제다.
+* 크리에이터 어드바이저·애드포스트·서로이웃 주소도 같은 날 사이트 번들에서 확인한
+  값이다. 네이버가 바꾸면 `NB_CA_*` 환경변수·`parse_received_requests` 처럼 한 자리만
+  고치면 되도록 모아 두었다.
+* `pdf/` 폴더는 블로그 운영 자료(전자책)를 정리한 개인 학습 노트다. 저장소를 다른
+  사람이 받아 쓰더라도 이 폴더의 원문은 재배포하지 않는다(`pdf/README.md` 참고).

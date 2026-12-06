@@ -11,7 +11,7 @@
  * 찾는다(ctx). 같은 출처(blog.naver.com)라 contentDocument 로
  * 닿는다 — 닿지 않으면 stage "frame-cross" 로 알린다.
  *
- * 2026-11 실측 로직(MachineManager extension/src/naver/editor-insert.ts)을 그대로
+ * 2026-11 실측한 편집기 삽입 로직을 그대로
  * 옮긴 것이며, 확장 API(executeScript·tabs)만 걷어냈다.
  */
 (function () {

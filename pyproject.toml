@@ -9,7 +9,7 @@ description = "네이버 블로그 스마트에디터 ONE 블럭 컴포넌트 ·
 readme = "README.md"
 requires-python = ">=3.12"
 license = { text = "MIT" }
-authors = [{ name = "deongdion" }]
+authors = [{ name = "components contributors" }]
 keywords = ["naver", "blog", "smarteditor", "playwright", "mcp", "template"]
 classifiers = [
   "Programming Language :: Python :: 3.12",
@@ -37,7 +37,7 @@ nbblogmcp = "components.mcpserver:main"
 packages = ["components"]
 
 [tool.hatch.build.targets.sdist]
-include = ["components", "tests", "examples", "README.md"]
+include = ["components", "tests", "examples", "README.md", "PICKLE.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

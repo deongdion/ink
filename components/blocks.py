@@ -2,7 +2,7 @@
 
 네이버 편집기가 저장·발행하는 문서는 블럭(component) 목록이다. 블럭은
 ``@ctype`` 으로 종류를 밝히고, 종류마다 필요한 열쇠가 정해져 있다. 여기 있는
-것은 MachineManager ``backend/app/se/build.py`` 가 실측으로 맞춰 둔 모양을
+것은 네이버 스마트에디터 ONE 을 실측해 맞춰 둔 모양을
 그대로 옮긴 것이다 — 손으로 만든 글과 자동으로 만든 글이 편집기에서 똑같이
 잡히려면 이 모양이어야 한다.
 
@@ -53,7 +53,7 @@ DUMMY_PIECES = 5
 HEAD_PIN = "head"
 HEAD_TEXT = f"text({HEAD_PIN})"
 #: 본문 칸 첫 줄을 큰 섹션 제목으로 — 뼈대에서 ``text(section)``.
-#: (224408769532 글의 ``fs34`` 굵은 제목 자리 — 소제목(fs19)보다 한 단계 위)
+#: (테마의 ``title_size`` 자리 — 소제목(``head_size``)보다 한 단계 위)
 SECTION_PIN = "section"
 SECTION_TEXT = f"text({SECTION_PIN})"
 #: 첫 줄에 모양을 입히는 칸들

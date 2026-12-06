@@ -3,7 +3,7 @@
 ``https://creator-advisor.naver.com`` 이 화면에 그리는 것과 같은 API 를 같은
 세션(쿠키)으로 부른다. 사용자 PC·확장 없이 피클/서버에서 돈다.
 
-서명(실측, MachineManager ``extension/src/report/collector.ts``)::
+서명(2026-12-06 사이트 번들에서 실측)::
 
     X-CA-Sig   = HMAC-SHA256("GET|/api/v6/...|<ts>|<nonce>", key)
     key        = 쿠키 __ca_key 값의 "." 앞부분

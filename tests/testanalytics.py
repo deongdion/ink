@@ -124,15 +124,15 @@ def test_normalize_distribution_labels() -> None:
 
 
 def test_normalize_channels() -> None:
-    channels = normalize_channels({"data": [{"service": "naver_blog", "channelId": "deongdion", "channelName": "블로그"}]})
-    assert channels == [{"service": "naver_blog", "channelId": "deongdion", "name": "블로그", "raw": channels[0]["raw"]}]
+    channels = normalize_channels({"data": [{"service": "naver_blog", "channelId": "myblog", "channelName": "블로그"}]})
+    assert channels == [{"service": "naver_blog", "channelId": "myblog", "name": "블로그", "raw": channels[0]["raw"]}]
 
 
 # ---------------------------------------------------------------------------
 # 클라이언트
 # ---------------------------------------------------------------------------
 
-CHANNELS = {"data": [{"service": "naver_blog", "channelId": "deongdion", "channelName": "블로그"}]}
+CHANNELS = {"data": [{"service": "naver_blog", "channelId": "myblog", "channelName": "블로그"}]}
 
 
 def make_client(responder=None):
@@ -148,7 +148,7 @@ def make_client(responder=None):
 def test_client_signs_requests() -> None:
     client, session = make_client()
     channels = client.channels()
-    assert channels[0]["channelId"] == "deongdion"
+    assert channels[0]["channelId"] == "myblog"
     request = session.requests[-1]
     assert request["url"].startswith("https://creator-advisor.naver.com/api/v6/accounts/channels")
     headers = request["headers"]
@@ -190,7 +190,7 @@ def test_client_retries_on_key_invalid() -> None:
 
     session = FakeSession(cookies=cookies, responder=responder)
     client = CAClient(session=session)
-    assert client.channels()[0]["channelId"] == "deongdion"
+    assert client.channels()[0]["channelId"] == "myblog"
     assert calls["n"] == 3
 
 
@@ -222,7 +222,7 @@ class FakeClient:
         self.calls: list[str] = []
 
     def channel(self):
-        return {"service": "naver_blog", "channelId": "deongdion", "name": "블로그"}
+        return {"service": "naver_blog", "channelId": "myblog", "name": "블로그"}
 
     def view_series(self, interval="day", date=None, days=7):
         self.calls.append("views")

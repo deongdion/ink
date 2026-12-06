@@ -31,7 +31,7 @@ class FakePage:
 
     def __init__(self, handler: Callable[[str, Any], Any] | None = None) -> None:
         self.calls: list[tuple[str, Any]] = []
-        self.url = "https://blog.naver.com/deongdion/postwrite"
+        self.url = "https://blog.naver.com/myblog/postwrite"
         self.handler = handler or (lambda script, arg: None)
 
     def goto(self, url: str, **kwargs: Any) -> None:

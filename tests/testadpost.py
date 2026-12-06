@@ -86,7 +86,7 @@ def test_401_clear_message() -> None:
 def test_summary() -> None:
     def responder(url, headers):
         if url.endswith("/api/logins"):
-            return 200, {"isLoggedIn": True, "publisherId": 77, "userName": "지원"}
+            return 200, {"isLoggedIn": True, "publisherId": 77, "userName": "테스터"}
         if "/api/medias/" in url:
             return 200, {"data": [{"mediaId": 1, "mediaName": "블로그"}]}
         if "/api/report/sales" in url:

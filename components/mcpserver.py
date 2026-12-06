@@ -8,7 +8,6 @@
 
 from __future__ import annotations
 
-import json
 from typing import Any, Mapping
 
 try:  # 선택 의존성
@@ -17,13 +16,13 @@ except ImportError:  # pragma: no cover - mcp 미설치
     FastMCP = None  # type: ignore[assignment,misc]
 
 from . import __version__, categories as categories_mod, jsbridge, keywords as keywords_mod, neighbors as neighbors_mod, preview, publish, publishform, research
-from .fill import document_from_template, fill as fill_document
+from .fill import document_from_template, fill as fill_engine
 from .adpost import AdPostClient, AdPostError, summary_lines as adpost_lines
 from .analytics import CAError, CAClient, blog_stats, summary_lines as stats_lines
 from .registry import default_registry
 from .session import SessionError, cookie_summary, load_storage_state
 from .templates import Template, list_templates, save_template
-from .theme import Theme, ThemeError, load_theme, parse_override
+from .theme import Theme, load_theme
 
 MCP_HINT = (
     "mcp 패키지가 없습니다 — `pip install 'nbcomponents[mcp]'` 로 설치한 뒤 다시 실행하세요 "
@@ -74,7 +73,7 @@ if FastMCP is not None:
         content: {title, texts[], quotes[], tables[], inlineLinks[], hashtags[],
                   images[[{url,width,height}]], places{}, textStyle{}}
         """
-        result = fill_document(
+        result = fill_engine(
             template,
             content,
             theme=_theme(theme),

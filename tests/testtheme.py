@@ -6,23 +6,25 @@ from components import blocks
 from components.theme import PRESETS, Theme, ThemeError, load_theme, parse_override
 
 
-def test_default_matches_measured_post() -> None:
+def test_default_is_a_neutral_editor_style() -> None:
     theme = Theme.default()
     assert theme.font_family == "nanumsquare"
-    assert (theme.title_size, theme.head_size, theme.body_size, theme.note_size) == ("fs34", "fs19", "fs16", "fs13")
-    assert theme.text_color == "#333d4b"
-    assert theme.muted_color == "#5f6b7b"
-    assert theme.highlight_bg == "#dcebfd"
-    assert theme.table_border_color == "#dde2e6"
-    assert theme.table_header_bg == "#f0f2f3"
-    assert theme.table_header_color == "#333d4b"
-    assert theme.table_cell_color == "#4e5968"
+    assert (theme.title_size, theme.head_size, theme.body_size, theme.note_size) == ("fs24", "fs19", "fs15", "fs13")
+    assert theme.text_color == "#000000"
+    assert theme.muted_color == "#666666"
+    assert theme.highlight_bg == "#fff3c4"
+    assert theme.strong_color == "#2563eb"
+    assert theme.table_border_color == "#e5e5e5"
+    assert theme.table_header_bg == "#f2f2f2"
+    assert theme.table_header_color == "#000000"
+    assert theme.table_cell_color == "#333333"
 
     style = theme.text_style
     assert style["headingSize"] == "fs19"
-    assert style["sectionSize"] == "fs34"
+    assert style["sectionSize"] == "fs24"
     assert style["headingBold"] == "1"
     assert style["fontFamily"] == "nanumsquare"
+    assert "myblog" not in theme.description
 
 
 def test_classic_preset() -> None:
@@ -34,7 +36,7 @@ def test_classic_preset() -> None:
 
 def test_presets_exposed() -> None:
     assert "default" in PRESETS and "classic" in PRESETS
-    assert Theme.toss_clean() == Theme.default()
+    assert Theme.load("default").to_dict() == Theme.default().to_dict()
 
 
 def test_bad_values_rejected() -> None:
@@ -76,9 +78,11 @@ def test_unknown_theme_name() -> None:
 
 
 def test_note_marks_use_theme_highlight() -> None:
-    marks = dict(Theme.default().note_marks)
-    assert marks["=="]["backgroundColor"] == "#dcebfd"
-    assert marks["=="]["color"] == "#333d4b"
+    theme = Theme.default()
+    marks = dict(theme.note_marks)
+    assert marks["=="]["backgroundColor"] == theme.highlight_bg
+    assert marks["=="]["color"] == theme.highlight_color
+    assert marks["**"]["color"] == theme.strong_color
 
 
 def test_pinned_defaults() -> None:
@@ -113,12 +117,12 @@ def test_apply_colors_and_fonts() -> None:
     }
     applied = theme.apply(document)
     title_node = applied["components"][0]["title"][0]["nodes"][0]
-    assert title_node["style"]["color"] == "#333d4b"
+    assert title_node["style"]["color"] == theme.text_color
     assert title_node["style"]["fontFamily"] == "nanumsquare"
 
     body, head = applied["components"][1]["value"]
-    assert body["nodes"][0]["style"]["fontSizeCode"] == "fs16"
-    assert body["nodes"][0]["style"]["color"] == "#333d4b"
+    assert body["nodes"][0]["style"]["fontSizeCode"] == "fs15"
+    assert body["nodes"][0]["style"]["color"] == theme.text_color
     assert head["nodes"][0]["style"]["fontSizeCode"] == "fs19"
     assert head["nodes"][0]["style"]["bold"] is True
 
@@ -138,9 +142,9 @@ def test_apply_table_palette() -> None:
     applied = theme.apply({"components": [table]})
     head_cell = applied["components"][0]["rows"][0]["cells"][0]
     body_cell = applied["components"][0]["rows"][1]["cells"][0]
-    assert head_cell["backgroundColor"] == "#f0f2f3"
-    assert head_cell["value"][0]["nodes"][0]["style"]["color"] == "#333d4b"
-    assert body_cell["value"][0]["nodes"][0]["style"]["color"] == "#4e5968"
+    assert head_cell["backgroundColor"] == theme.table_header_bg
+    assert head_cell["value"][0]["nodes"][0]["style"]["color"] == theme.table_header_color
+    assert body_cell["value"][0]["nodes"][0]["style"]["color"] == theme.table_cell_color
 
 
 def test_apply_keeps_explicit_colors() -> None:

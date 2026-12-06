@@ -105,7 +105,7 @@ NAVER_HTML = """
 
 
 def test_parse_post_html_metadata_and_stats() -> None:
-    data = parse_post_html(POST_HTML, blog_id="deongdion", log_no="123")
+    data = parse_post_html(POST_HTML, blog_id="myblog", log_no="123")
     assert data["title"] == "테스트 글 제목"
     assert data["blogName"] == "테스트 블로그"
     assert data["category"] == "여행 준비"
@@ -132,7 +132,7 @@ def test_parse_post_html_metadata_and_stats() -> None:
 
 
 def test_inferred_slots_are_template_slots() -> None:
-    data = parse_post_html(POST_HTML, blog_id="deongdion", log_no="123")
+    data = parse_post_html(POST_HTML, blog_id="myblog", log_no="123")
     assert data["inferredSlots"] == [
         "text(head)",
         "image",
@@ -145,7 +145,7 @@ def test_inferred_slots_are_template_slots() -> None:
         "hashtags",
     ]
     assert data["template"]["blocks"] == data["inferredSlots"]
-    assert data["template"]["name"] == "deongdion-123"
+    assert data["template"]["name"] == "myblog-123"
 
 
 def test_se2_body_without_components() -> None:
@@ -160,10 +160,10 @@ def test_se2_body_without_components() -> None:
 @pytest.mark.parametrize(
     "value, expected",
     [
-        ("https://blog.naver.com/deongdion/224506194118", ("deongdion", "224506194118")),
-        ("https://m.blog.naver.com/deongdion/224506194118?type=w1", ("deongdion", "224506194118")),
-        ("https://blog.naver.com/PostView.naver?blogId=deongdion&logNo=224506194118", ("deongdion", "224506194118")),
-        ("deongdion/224506194118", ("deongdion", "224506194118")),
+        ("https://blog.naver.com/myblog/123456789012", ("myblog", "123456789012")),
+        ("https://m.blog.naver.com/myblog/123456789012?type=w1", ("myblog", "123456789012")),
+        ("https://blog.naver.com/PostView.naver?blogId=myblog&logNo=123456789012", ("myblog", "123456789012")),
+        ("myblog/123456789012", ("myblog", "123456789012")),
     ],
 )
 def test_parse_blog_target(value: str, expected: tuple[str, str]) -> None:
@@ -223,9 +223,9 @@ def test_analyze_post_fetches_mobile_url() -> None:
         seen["headers"] = kwargs["headers"]
         return POST_HTML
 
-    data = analyze_post("https://blog.naver.com/deongdion/123", fetcher=fake)
-    assert seen["url"] == "https://m.blog.naver.com/deongdion/123"
-    assert seen["headers"]["Referer"] == "https://blog.naver.com/deongdion/123"
+    data = analyze_post("https://blog.naver.com/myblog/123", fetcher=fake)
+    assert seen["url"] == "https://m.blog.naver.com/myblog/123"
+    assert seen["headers"]["Referer"] == "https://blog.naver.com/myblog/123"
     assert data["inferredSlots"][0] == "text(head)"
     assert "bodyText" not in data
 

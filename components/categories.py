@@ -9,7 +9,7 @@
 하위 분류(예: ``항공권 정보 > 아시아`` 와 ``여행지 소개 > 아시아``)를 구분할 수
 있게 ``parentNo``·``parentName``·``path`` 를 항상 같이 돌려준다.
 
-    nbblog categories --blog-id deongdion
+    nbblog categories --blog-id myblog
 """
 
 from __future__ import annotations

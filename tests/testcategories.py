@@ -57,7 +57,7 @@ def test_hidden_and_missing_parent() -> None:
 
 
 def test_category_result_tree_and_total() -> None:
-    result = category_result("deongdion", PAYLOAD)
+    result = category_result("myblog", PAYLOAD)
     assert result["count"] == 7
     assert result["postCount"] == 42
     roots = {node["name"]: node for node in result["tree"]}
@@ -67,7 +67,7 @@ def test_category_result_tree_and_total() -> None:
 
 
 def test_summary_lines_show_indent() -> None:
-    text = summary_lines(category_result("deongdion", PAYLOAD))
+    text = summary_lines(category_result("myblog", PAYLOAD))
     assert "카테고리 7개" in text
     assert "  - 출국 준비 (24)" in text
 
@@ -96,7 +96,7 @@ def test_fetch_categories_reads_guarded_json() -> None:
     def fake(url: str, **kwargs: object) -> str:
         return ")]}',\n" + json.dumps(PAYLOAD, ensure_ascii=False)
 
-    assert fetch_categories("deongdion", fetcher=fake)["blogId"] == "deongdion"
+    assert fetch_categories("myblog", fetcher=fake)["blogId"] == "myblog"
 
 
 def test_fetch_categories_404_becomes_category_error() -> None:

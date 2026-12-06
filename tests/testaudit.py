@@ -75,6 +75,67 @@ def test_audit_reads_document_title_component():
     assert result["stats"]["images"] == 1
 
 
+def _paragraph(text, *, size="fs16", bold=False):
+    style = {"fontFamily": "nanumsquare", "fontSizeCode": size, "color": "#333d4b"}
+    if bold:
+        style["bold"] = True
+    return {"@ctype": "paragraph", "nodes": [{"@ctype": "textNode", "value": text, "style": style}]}
+
+
+def _section_heading(text):
+    """v3/v4 발행 글의 소제목 모양 — 구분선 + 인용구(굵게)."""
+    return [
+        {"@ctype": "horizontalLine", "layout": "line5", "align": "center"},
+        {"@ctype": "quotation", "layout": "default", "align": "center", "value": [_paragraph(text, size="fs19", bold=True)]},
+    ]
+
+
+def test_audit_counts_quotation_headings_as_sections():
+    components = [
+        {"@ctype": "documentTitle", "title": [_paragraph("겨울 일본 여행 준비물, 출국 전 꼭 확인할 5가지")]},
+        {"@ctype": "text", "value": [
+            _paragraph("겨울 일본 여행 준비물은 결론부터 정리하면 방한용품·상비약·충전기 세 쌍이다."),
+            _paragraph("실제 12월 출국 경험을 기준으로, 현지에서 사면 비싸거나 구하기 어려운 것만 골라 정리했다."),
+        ]},
+        {"@ctype": "image", "src": "a.png"},
+    ]
+    for heading, body in [
+        ("비행기 안에서 정리할 것", "첫째, 방한용품이다. 목도리와 장갑은 현지에서 사면 비싸니 가져가는 편이 낫다."),
+        ("숙소에서 확인할 것", "둘째, 상비약이다. 감기약과 소화제는 일본 약국에서도 살 수 있지만 성분 표기가 낯설다."),
+        ("돌아오기 전에 확인할 것", "마지막으로 충전기와 보조배터리다. 기내 반입 규정상 100Wh 이하만 가능하다."),
+    ]:
+        components += _section_heading(heading)
+        components.append({"@ctype": "text", "value": [_paragraph(body + " 현지 사정에 따라 다를 수 있으니 출발 전에 한 번 더 확인한다.")]})
+    for _ in range(4):
+        filler = "\n".join(["일본 12월 날씨는 서울과 비슷하지만 바람이 강해 체감 온도가 낮다."] * 3)
+        components.append({"@ctype": "text", "value": [_paragraph(filler)]})
+
+    result = audit.audit(document={"document": {"components": components}}, keyword="겨울 일본 여행 준비물")
+    assert result["stats"]["sections"] == 3
+    structure = next(check for check in result["checks"] if check["name"] == "structure")
+    assert structure["ok"] is True
+    assert result["score"] >= 90
+
+
+def test_audit_ignores_long_quotation_as_body_quote():
+    long_quote = (
+        "이 문장은 인용문이다. 소제목이 아니라 본문에서 인용한 긴 문장이므로 소제목으로 세면 안 된다. "
+        "구분선 뒤에 와도 길면 인용문이다."
+    )
+    document = {
+        "document": {
+            "components": [
+                {"@ctype": "documentTitle", "title": [_paragraph("겨울 일본 여행 준비물 5가지")]},
+                {"@ctype": "horizontalLine", "layout": "line5"},
+                {"@ctype": "quotation", "value": [_paragraph(long_quote)]},
+                {"@ctype": "text", "value": [_paragraph("본문입니다.")]},
+            ]
+        }
+    }
+    result = audit.audit(document=document)
+    assert result["stats"]["sections"] == 0
+
+
 def test_summary_lines_mentions_verdict():
     lines = audit.summary_lines(audit.audit(_content()))
     assert lines and "품질 진단" in lines[0]

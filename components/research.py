@@ -15,7 +15,7 @@
    가장 흔한 슬롯 순서, 공통 앞부분을 요약한다.
 
     nbblog search "여행 준비" --count 5
-    nbblog analyze https://blog.naver.com/deongdion/224506194118
+    nbblog analyze https://blog.naver.com/myblog/123456789012
     nbblog analyze --keyword "여행 준비" --limit 3
 """
 

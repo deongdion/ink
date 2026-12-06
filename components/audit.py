@@ -1,6 +1,8 @@
 """발행 전 글 품질·SEO 자가진단.
 
-챌린지클래스 자료(``pdf/02-3``, ``pdf/01``, ``pdf/13``, ``pdf/07``)의 규칙을 코드로 옮긴 검사기다.
+블로그 운영 자료(``pdf/023네이버블로그수익화월2000만원완전가이드.md``,
+``pdf/01AI블로그로한달만에월700만원.md``, ``pdf/13초보자용어종합사전.md``,
+``pdf/07고단가황금키워드100선.md``)의 규칙을 코드로 옮긴 검사기다.
 발행 직전에 한 번 돌려 **모바일 가독성·키워드 배치·구조·얇은 콘텐츠·낚시성 제목**을 기계적으로 잡는다.
 
     nbblog audit --content posts/02.yaml --keyword "항공권 싸게 사는 법"
@@ -13,10 +15,12 @@
 from __future__ import annotations
 
 import re
-from typing import Any, Iterable, Mapping
+from typing import Any, Mapping
 
 MIN_TITLE = 12
 MAX_TITLE = 50
+#: 인용구를 소제목으로 볼 최대 글자 수 — 이보다 길면 본문 인용문으로 본다.
+MAX_QUOTE_HEADING = 60
 MIN_BODY = 700
 MAX_PARAGRAPH = 320
 MAX_SENTENCES = 4
@@ -68,14 +72,35 @@ def collect(document: Mapping[str, Any] | None = None,
             elif ctype == "table":
                 tables += 1
         sections = 0
+        line_before = False
         for comp in comps:
-            if (comp.get("@ctype") or "") != "text":
+            ctype = comp.get("@ctype") or ""
+            if ctype == "horizontalLine":
+                # 구분선 다음에 오는 인용구는 소제목이다 (v3/v4 발행 글의 실제 모양)
+                line_before = True
+                continue
+            if ctype == "quotation":
+                text = " ".join(_text_of_paragraph(p) for p in comp.get("value") or []).strip()
+                first = (comp.get("value") or [{}])[0]
+                node = ((first.get("nodes") or [{}])[0].get("style") or {})
+                is_heading = bool(text) and text != title and (
+                    len(text) <= MAX_QUOTE_HEADING and (bool(node.get("bold")) or line_before)
+                )
+                if is_heading:
+                    sections += 1
+                line_before = False
+                continue
+            if ctype != "text":
+                line_before = False
                 continue
             first = (comp.get("value") or [{}])[0]
-            text = _text_of_paragraph(first).strip()
+            body_text = _text_of_paragraph(first).strip()
             node = ((first.get("nodes") or [{}])[0].get("style") or {})
-            if text and len(text) <= 45 and node.get("bold") and text != title:
+            if body_text and len(body_text) <= 45 and node.get("bold") and body_text != title:
                 sections += 1
+            # 빈 줄 블럭은 구분선과 인용구 사이에 끼어 있어도 소제목 판정을 끊지 않는다
+            if body_text:
+                line_before = False
         # documentTitle 컴포넌트가 없으면 첫 텍스트를 제목으로 보고 본문에서는 뺀다
         if not title and paragraphs:
             title = paragraphs[0]

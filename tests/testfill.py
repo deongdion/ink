@@ -265,8 +265,8 @@ def test_custom_preset_group_is_rebuilt_with_content() -> None:
 def test_theme_applied_by_default() -> None:
     result = fill("simple", {"title": "제목", "texts": ["본문", "둘"]}, theme=Theme.default())
     body = result.document["components"][1]["value"][0]["nodes"][0]
-    assert body["style"]["color"] == "#333d4b"
-    assert body["style"]["fontFamily"] == "nanumsquare"
+    assert body["style"]["color"] == Theme.default().text_color
+    assert body["style"]["fontFamily"] == Theme.default().font_family
 
     raw = fill("simple", {"title": "제목", "texts": ["본문", "둘"]}, theme=Theme.default(), apply_theme=False)
     node = raw.document["components"][1]["value"][0]["nodes"][0]

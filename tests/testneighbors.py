@@ -212,9 +212,9 @@ def test_parse_rss_limits_per_blog():
 
 
 def test_clean_blog_id_accepts_urls_and_rejects_junk():
-    assert neighbors.clean_blog_id("https://blog.naver.com/deongdion/123") == "deongdion"
+    assert neighbors.clean_blog_id("https://blog.naver.com/myblog/123") == "myblog"
     assert neighbors.clean_blog_id("blog.naver.com/someone") == "someone"
-    assert neighbors.clean_blog_id("deongdion") == "deongdion"
+    assert neighbors.clean_blog_id("myblog") == "myblog"
     assert neighbors.clean_blog_id("@someone") == "someone"
     assert neighbors.clean_blog_id("") == ""
     assert neighbors.clean_blog_id("공백 아이디") == ""
@@ -368,14 +368,14 @@ def test_collect_rss_posts_sorts_and_counts_failures():
 
 def test_fetch_pending_requests_needs_session():
     with pytest.raises(neighbors.NeighborError) as caught:
-        neighbors.fetch_pending_requests("deongdion")
+        neighbors.fetch_pending_requests("myblog")
     assert caught.value.status == 401
 
 
 def test_fetch_pending_requests_reads_admin_page():
     html = '<li data-blogid="asker"><strong class="nick">신청한이</strong><a>수락</a></li>'
     fetcher = Fetcher({"AdminMain.naver": html})
-    data = neighbors.fetch_pending_requests("deongdion", cookie="NID_AUT=x; NID_SES=y", fetcher=fetcher)
+    data = neighbors.fetch_pending_requests("myblog", cookie="NID_AUT=x; NID_SES=y", fetcher=fetcher)
     assert data["count"] == 1
     assert data["requests"][0]["blogId"] == "asker"
     assert "Redirect=Buddyinfo" in fetcher.calls[0]
@@ -384,7 +384,7 @@ def test_fetch_pending_requests_reads_admin_page():
 def test_fetch_pending_requests_detects_login_redirect():
     fetcher = Fetcher({"AdminMain.naver": '<script>top.location.href = "https://nid.naver.com/nidlogin.login?mode=form"</script>'})
     with pytest.raises(neighbors.NeighborError):
-        neighbors.fetch_pending_requests("deongdion", cookie="NID_AUT=x", fetcher=fetcher)
+        neighbors.fetch_pending_requests("myblog", cookie="NID_AUT=x", fetcher=fetcher)
 
 
 def test_net_post_form_encodes_body(monkeypatch):
@@ -537,7 +537,7 @@ def test_reject_requests_clicks_in_admin_screen(tmp_path: Path):
     browser = FakeBrowser(clicked=True)
     state = tmp_path / "a.json"
     data = neighbors.reject_requests(
-        ["asker"], session=browser, blog_id="deongdion", delay=0, state=state
+        ["asker"], session=browser, blog_id="myblog", delay=0, state=state
     )
     assert data["rejected"][0]["blogId"] == "asker"
     assert "Redirect=Buddyinfo" in browser.visited[0]
@@ -547,7 +547,7 @@ def test_reject_requests_clicks_in_admin_screen(tmp_path: Path):
 
 def test_reject_requests_reports_row_not_found(tmp_path: Path):
     data = neighbors.reject_requests(
-        ["asker"], session=FakeBrowser(clicked=False), blog_id="deongdion", delay=0, state=tmp_path / "a.json"
+        ["asker"], session=FakeBrowser(clicked=False), blog_id="myblog", delay=0, state=tmp_path / "a.json"
     )
     assert data["ok"] is False
     assert data["failed"][0]["blogId"] == "asker"
@@ -643,6 +643,6 @@ def test_cli_neighbors_requests(capsys, monkeypatch):
 
     monkeypatch.setattr(neighbors, "fetch_pending_requests", fake_requests)
     monkeypatch.setattr(neighbors, "fetch_invite_count", lambda **kwargs: 1)
-    code, data = run(capsys, "neighbors", "requests", "--blog-id", "deongdion")
+    code, data = run(capsys, "neighbors", "requests", "--blog-id", "myblog")
     assert code == 0 and data["invites"] == 1
     assert "받은 서로이웃 신청 1건" in data["text"]

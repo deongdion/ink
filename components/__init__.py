@@ -5,7 +5,7 @@
 
     from components import Template, Theme, fill, BlockRegistry
 
-    theme = Theme.default()            # 224408769532 글에서 읽은 스타일
+    theme = Theme.default()            # 범용 기본 스타일 (theme.yaml 로 브랜딩)
     result = fill("review", {"title": "제목", "texts": ["본문"]}, theme=theme)
     document = result.document
 

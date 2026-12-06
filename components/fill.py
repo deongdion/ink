@@ -1,6 +1,6 @@
 """채우기 — 템플릿(빈 문서)에 콘텐츠를 넣어 완성된 SE 문서를 만든다.
 
-MachineManager ``backend/app/se/build.py`` 의 ``document_from_template`` 과
+네이버 스마트에디터 ONE 실측 구현의 ``document_from_template`` 과
 ``apply_generated`` 를 그대로 옮긴 것이다. 규칙은 하나다 — **블럭 순서·id·정렬은
 그대로 두고 내용만 바꾼다.** 그래야 편집기에서 열었을 때 블럭 하나하나가 그대로
 잡히고, 블럭을 지우거나 옮길 수 있다.

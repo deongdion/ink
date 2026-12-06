@@ -21,7 +21,6 @@ import base64
 import json
 import mimetypes
 import urllib.request
-from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path
 from typing import Any, Iterable, Mapping

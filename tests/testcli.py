@@ -121,7 +121,7 @@ def test_categories_command(capsys, monkeypatch) -> None:
     from components import categories as categories_mod
 
     def fake(blog_id: str, **kwargs: object) -> dict:
-        assert blog_id == "deongdion"
+        assert blog_id == "myblog"
         return {
             "blogId": blog_id,
             "count": 2,
@@ -134,7 +134,7 @@ def test_categories_command(capsys, monkeypatch) -> None:
         }
 
     monkeypatch.setattr(categories_mod, "fetch_categories", fake)
-    code, data = run(capsys, "categories", "--blog-id", "deongdion")
+    code, data = run(capsys, "categories", "--blog-id", "myblog")
     assert code == 0 and data["ok"] is True
     assert data["count"] == 2
     assert "여행 준비" in data["text"]
@@ -241,6 +241,40 @@ def test_adpost_without_session(capsys, monkeypatch) -> None:
     assert data["ok"] is False
 
 
+def _dry_run_document(tmp_path) -> Path:
+    document = {
+        "components": [
+            {"@ctype": "documentTitle", "title": [{"@ctype": "paragraph", "nodes": [{"@ctype": "textNode", "value": "제목"}]}]},
+            {"@ctype": "text", "value": [{"@ctype": "paragraph", "nodes": [{"@ctype": "textNode", "value": "본문"}]}]},
+        ]
+    }
+    path = tmp_path / "doc.json"
+    path.write_text(json.dumps(document, ensure_ascii=False), encoding="utf-8")
+    return path
+
+
+def test_publish_reads_blog_id_from_env(capsys, tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("NB_BLOG_ID", "myblog")
+    code, data = run(capsys, "publish", "--document", str(_dry_run_document(tmp_path)), "--dry-run")
+    assert code == 0
+    assert data["blogId"] == "myblog"
+
+
+def test_publish_without_blog_id_explains_env(capsys, tmp_path, monkeypatch) -> None:
+    monkeypatch.delenv("NB_BLOG_ID", raising=False)
+    code, data = run(capsys, "publish", "--document", str(_dry_run_document(tmp_path)), "--dry-run")
+    assert code == 1
+    assert data["ok"] is False
+    assert "NB_BLOG_ID" in data["error"]
+
+
+def test_categories_without_blog_id_explains_env(capsys, monkeypatch) -> None:
+    monkeypatch.delenv("NB_BLOG_ID", raising=False)
+    code, data = run(capsys, "categories")
+    assert code == 1
+    assert data["ok"] is False
+
+
 def test_publish_dry_run(capsys, tmp_path) -> None:
     document = {
         "components": [
@@ -256,7 +290,7 @@ def test_publish_dry_run(capsys, tmp_path) -> None:
         "--document",
         str(path),
         "--blog-id",
-        "deongdion",
+        "myblog",
         "--mode",
         "schedule",
         "--at",

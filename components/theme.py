@@ -1,15 +1,21 @@
 """테마 — 글의 서체·크기·색·표 팔레트·기본 레이아웃을 한 곳에서 정한다.
 
-기본값 ``default`` 는 deongdion 블로그의 실제 글
-(https://blog.naver.com/deongdion/224408769532)에서 읽은 스타일을 옮긴 것이다::
+기본값 ``default`` 는 **특정 블로그가 아니라** 네이버 스마트에디터 ONE 의 무난한 기본에
+맞춘 값이다. 서체·크기·색·표 팔레트를 모두 값 하나로 들고 있어, ``theme.yaml`` 한 장을
+고치면 그 사람의 브랜딩이 된다::
 
     서체        nanumsquare (se-ff-nanumsquare)
-    섹션 제목   fs34 · 굵게 · #333d4b     (본문 속 큰 제목)
-    소제목      fs19 · 굵게 · #333d4b
-    본문        fs16 · #333d4b
-    형광펜      배경 #dcebfd · 글자 #333d4b
-    각주·캡션   fs13 · #5f6b7b
-    표          테두리 #dde2e6 · 머리글 배경 #f0f2f3 · 머리글 #333d4b · 셀 #4e5968
+    섹션 제목   fs24 · 굵게 · #000000     (본문 속 큰 제목)
+    소제목      fs19 · 굵게 · #000000
+    본문        fs15 · #000000
+    형광펜      배경 #fff3c4 · 글자 #000000
+    강조(**)    #2563eb
+    각주·캡션   fs13 · #666666
+    표          테두리 #e5e5e5 · 머리글 배경 #f2f2f2 · 머리글 #000000 · 셀 #333333
+
+브랜딩은 **이미 쓰는 블로그 글의 모양을 옮겨** 맞춘다 — 폰트·제목/소제목/본문 크기와
+색·강조 하이라이트·표 머리글/테두리 색·인용구/구분선 모양을 ``theme.yaml`` 에 적으면 된다
+(맞추는 순서는 ``PICKLE.md`` 의 '내 브랜딩 맞추기').
 
 바꾸는 길은 셋이다 — 무엇이든 같은 결과가 된다.
 
@@ -46,27 +52,28 @@ class Theme:
     """글의 모양. 값 하나하나가 문서 모델의 한 자리에 대응한다."""
 
     name: str = "default"
-    description: str = "deongdion 블로그 224408769532 글 스타일"
+    description: str = "네이버 스마트에디터 ONE 기본에 가까운 무난한 스타일"
     # 서체
     font_family: str = "nanumsquare"
     # 크기 (SE 글자 크기 코드)
     post_title_size: str | None = None  # 문서 제목 — None 이면 편집기 기본
-    title_size: str = "fs34"  # 본문 속 섹션 제목
+    title_size: str = "fs24"  # 본문 속 섹션 제목
     head_size: str = "fs19"  # 소제목
-    body_size: str = "fs16"
+    body_size: str = "fs15"
     note_size: str = "fs13"
     tiny_size: str = "fs11"  # 빈 줄
     # 색
-    text_color: str = "#333d4b"
-    muted_color: str = "#5f6b7b"
-    highlight_bg: str = "#dcebfd"
-    highlight_color: str = "#333d4b"
+    text_color: str = "#000000"
+    muted_color: str = "#666666"
+    highlight_bg: str = "#fff3c4"
+    highlight_color: str = "#000000"
+    strong_color: str = "#2563eb"  # **강조**
     # 표
-    table_border_color: str = "#dde2e6"
-    table_header_bg: str = "#f0f2f3"
-    table_header_color: str = "#333d4b"
-    table_cell_color: str = "#4e5968"
-    table_cell_height: int = 43
+    table_border_color: str = "#e5e5e5"
+    table_header_bg: str = "#f2f2f2"
+    table_header_color: str = "#000000"
+    table_cell_color: str = "#333333"
+    table_cell_height: int = 40
     # 레이아웃
     quote_layout: str = "default_center"
     line_layout: str = "line5"
@@ -90,6 +97,7 @@ class Theme:
             "muted_color",
             "highlight_bg",
             "highlight_color",
+            "strong_color",
             "table_border_color",
             "table_header_bg",
             "table_header_color",
@@ -131,7 +139,7 @@ class Theme:
         return (
             ("++", {"fontSizeCode": self.note_size, "color": self.text_color, "bold": True}),
             ("==", {"backgroundColor": self.highlight_bg, "color": self.highlight_color, "bold": True}),
-            ("**", {"color": "#2563EB", "bold": True}),
+            ("**", {"color": self.strong_color, "bold": True}),
         )
 
     def pinned(self, slot: str, pinned: str | None) -> str | None:
@@ -293,25 +301,20 @@ class Theme:
 
     @classmethod
     def default(cls) -> "Theme":
-        """224408769532 글에서 읽은 기본 스타일."""
+        """범용 기본 스타일 — 브랜딩은 ``theme.yaml`` 로 얹는다."""
         return cls()
 
     @classmethod
     def classic(cls) -> "Theme":
-        """nanumgothic · 연한 회색 표 — 예전 MachineManager 기본에 가까운 모양."""
+        """nanumgothic · 연한 회색 표 — 예전 블로그 기본에 가까운 모양."""
         return cls.from_dict(PRESETS["classic"])
-
-    @classmethod
-    def toss_clean(cls) -> "Theme":
-        """``default`` 의 다른 이름."""
-        return cls.default()
 
 
 PRESETS: dict[str, dict[str, Any]] = {
     "default": Theme().to_dict(),
     "classic": {
         "name": "classic",
-        "description": "nanumgothic · 무난한 회색 — 예전 기본",
+        "description": "nanumgothic · 무난한 회색 — 예전 블로그 기본 모양",
         "font_family": "nanumgothic",
         "title_size": "fs24",
         "head_size": "fs19",
@@ -336,8 +339,6 @@ PRESETS: dict[str, dict[str, Any]] = {
         "body_align": "left",
     },
 }
-PRESETS["toss_clean"] = PRESETS["default"]
-
 
 def load_theme(source: Any = None, overrides: Mapping[str, Any] | None = None) -> Theme:
     """테마 하나 불러오고 ``overrides`` 를 덮어쓴다(CLI 의 ``--theme-override``)."""

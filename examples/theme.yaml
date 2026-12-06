@@ -1,21 +1,22 @@
 name: default
-description: deongdion 블로그 224408769532 글 스타일
+description: 네이버 스마트에디터 ONE 기본에 가까운 무난한 스타일
 font_family: nanumsquare
 post_title_size: null
-title_size: fs34
+title_size: fs24
 head_size: fs19
-body_size: fs16
+body_size: fs15
 note_size: fs13
 tiny_size: fs11
-text_color: '#333d4b'
-muted_color: '#5f6b7b'
-highlight_bg: '#dcebfd'
-highlight_color: '#333d4b'
-table_border_color: '#dde2e6'
-table_header_bg: '#f0f2f3'
-table_header_color: '#333d4b'
-table_cell_color: '#4e5968'
-table_cell_height: 43
+text_color: '#000000'
+muted_color: '#666666'
+highlight_bg: '#fff3c4'
+highlight_color: '#000000'
+strong_color: '#2563eb'
+table_border_color: '#e5e5e5'
+table_header_bg: '#f2f2f2'
+table_header_color: '#000000'
+table_cell_color: '#333333'
+table_cell_height: 40
 quote_layout: default_center
 line_layout: line5
 image_align: center

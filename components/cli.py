@@ -8,11 +8,11 @@
     nbblog preview --document doc.json --out preview.html
     nbblog bridge-js --document doc.json --out bridge/
     nbblog session import --cookie "NID_AUT=...; NID_SES=..."
-    nbblog publish --document doc.json --blog-id deongdion --mode draft --images images.json
-    nbblog publish --document doc.json --blog-id deongdion --mode schedule --at "2026-12-07 09:00" --category 여행
-    nbblog categories --blog-id deongdion
+    nbblog publish --document doc.json --blog-id myblog --mode draft --images images.json
+    nbblog publish --document doc.json --blog-id myblog --mode schedule --at "2026-12-07 09:00" --category 여행
+    nbblog categories --blog-id myblog
     nbblog search "여행 준비물" --count 10 --analyze 3
-    nbblog analyze https://blog.naver.com/deongdion/224506194118
+    nbblog analyze https://blog.naver.com/myblog/123456789012
     nbblog analyze --keyword "여행 준비물" --limit 5
     nbblog keyword "여행 준비물" --verify
     nbblog neighbors list --all
@@ -26,11 +26,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any, Mapping
 
-from . import __version__, adpost as adpost_mod, analytics, audit as audit_mod, blocks, categories as categories_mod, jsbridge, keywords as keywords_mod, neighbors as neighbors_mod, preview, publish, research, session
+from . import __version__, adpost as adpost_mod, analytics, audit as audit_mod, categories as categories_mod, jsbridge, keywords as keywords_mod, neighbors as neighbors_mod, preview, publish, research, session
 from .fill import document_from_template, fill as fill_document
 from .adpost import AdPostClient, AdPostError
 from .analytics import CAError, CAClient, blog_stats
@@ -369,6 +370,8 @@ def cmd_session(args: argparse.Namespace) -> int:
 
 
 def cmd_publish(args: argparse.Namespace) -> int:
+    if not (args.blog_id or "").strip():
+        return fail("--blog-id 가 필요합니다 (또는 NB_BLOG_ID 환경변수에 내 블로그 아이디를 넣으세요)")
     document = load_document(args.document)
     theme = _theme(args)
     document = theme.apply(document)
@@ -489,6 +492,8 @@ def cmd_adpost(args: argparse.Namespace) -> int:
 
 def cmd_categories(args: argparse.Namespace) -> int:
     """블로그 카테고리 — 번호·부모·글 수까지."""
+    if not (args.blog_id or "").strip():
+        return fail("--blog-id 가 필요합니다 (또는 NB_BLOG_ID 환경변수에 내 블로그 아이디를 넣으세요)")
     try:
         data = categories_mod.fetch_categories(
             args.blog_id,
@@ -624,6 +629,8 @@ def cmd_keyword(args: argparse.Namespace) -> int:
 def cmd_neighbors(args: argparse.Namespace) -> int:
     """서로이웃 — 내 이웃·받은 신청·이웃 새 글, 그리고 신청·수락·거절."""
     action = args.neighbors_action
+    if action == "requests" and not (args.blog_id or "").strip():
+        return fail("--blog-id 가 필요합니다 (또는 NB_BLOG_ID 환경변수에 내 블로그 아이디를 넣으세요)")
     common: dict[str, Any] = {"storage_state": args.storage_state, "cookie": args.cookie}
     try:
         if action == "list":
@@ -766,6 +773,26 @@ def cmd_example(args: argparse.Namespace) -> int:
                 "date": "2099. 01. 02",
                 "hour": "09",
                 "minute": "00",
+            },
+            ensure_ascii=False,
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    (folder / "uploads.sample.json").write_text(
+        json.dumps(
+            {
+                "./photo.jpg": {
+                    "url": "https://blogfiles.pstatic.net/example/photo.jpg",
+                    "path": "photo.jpg",
+                    "domain": "https://blogfiles.pstatic.net",
+                    "fileName": "photo.jpg",
+                    "width": 1200,
+                    "height": 800,
+                    "originalWidth": 1200,
+                    "originalHeight": 800,
+                    "fileSize": 123456,
+                }
             },
             ensure_ascii=False,
             indent=2,
@@ -920,7 +947,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     publish_parser = sub.add_parser("publish", help="Playwright 로 발행 (PC·확장 불필요)")
     publish_parser.add_argument("--document", required=True)
-    publish_parser.add_argument("--blog-id", required=True)
+    publish_parser.add_argument("--blog-id", default=os.environ.get("NB_BLOG_ID"), help="내 블로그 아이디 (없으면 NB_BLOG_ID 환경변수)")
     publish_parser.add_argument("--mode", choices=("editor", "draft", "publish", "schedule"), default="draft")
     publish_parser.add_argument("--category")
     publish_parser.add_argument("--category-no")
@@ -948,7 +975,7 @@ def build_parser() -> argparse.ArgumentParser:
     stats_parser.add_argument("--days", type=int, default=7, help="기간 길이(일/주/월 단위)")
     stats_parser.add_argument("--limit", type=int, default=20)
     stats_parser.add_argument("--include", help="views,visitors,popular,keywords,referrers,demographics,devices,hours")
-    stats_parser.add_argument("--blog-id")
+    stats_parser.add_argument("--blog-id", default=os.environ.get("NB_BLOG_ID"))
     stats_parser.add_argument("--storage-state")
     stats_parser.add_argument("--cookie", help="NID_AUT=...; NID_SES=...")
     stats_parser.add_argument("--headed", action="store_true")
@@ -970,7 +997,7 @@ def build_parser() -> argparse.ArgumentParser:
     adpost_parser.set_defaults(func=cmd_adpost)
 
     categories_parser = sub.add_parser("categories", help="블로그 카테고리 목록 — 부모·글 수까지")
-    categories_parser.add_argument("--blog-id", required=True)
+    categories_parser.add_argument("--blog-id", default=os.environ.get("NB_BLOG_ID"), help="내 블로그 아이디 (없으면 NB_BLOG_ID 환경변수)")
     categories_parser.add_argument("--storage-state", help="비공개·이웃공개 블로그용 세션")
     categories_parser.add_argument("--cookie", help="NID_AUT=...; NID_SES=...")
     categories_parser.add_argument("--out")
@@ -1044,7 +1071,7 @@ def build_parser() -> argparse.ArgumentParser:
     groups_parser.set_defaults(func=cmd_neighbors)
 
     requests_parser = neighbors_sub.add_parser("requests", help="받은 서로이웃 신청(수락 대기)")
-    requests_parser.add_argument("--blog-id", dest="blog_id", required=True, help="내(관리 화면) 블로그 아이디")
+    requests_parser.add_argument("--blog-id", dest="blog_id", default=os.environ.get("NB_BLOG_ID"), help="내(관리 화면) 블로그 아이디 (없으면 NB_BLOG_ID 환경변수)")
     session_args(requests_parser)
     requests_parser.set_defaults(func=cmd_neighbors)
 
@@ -1065,7 +1092,7 @@ def build_parser() -> argparse.ArgumentParser:
         action_parser.add_argument("--limit", type=int, default=None, help=f"오늘 처리 한도(기본 {neighbors_mod.DEFAULT_DAILY_LIMIT}건)")
         action_parser.add_argument("--delay", type=float, default=neighbors_mod.DEFAULT_DELAY, help="건사이 대기 초")
         action_parser.add_argument("--state", help="활동 기록 파일(기본 ~/.components/neighboractivity.json)")
-        action_parser.add_argument("--blog-id", dest="blog_id", help="관리 화면 주소를 만들 내 블로그 아이디(reject 에 필요)")
+        action_parser.add_argument("--blog-id", dest="blog_id", default=os.environ.get("NB_BLOG_ID"), help="관리 화면 주소를 만들 내 블로그 아이디(reject 에 필요, 없으면 NB_BLOG_ID 환경변수)")
         action_parser.add_argument("--headed", action="store_true", help="(reject) 화면 있는 브라우저")
         session_args(action_parser)
         action_parser.set_defaults(func=cmd_neighbors)

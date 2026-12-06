@@ -25,7 +25,7 @@ def document() -> dict:
 def make_page(records=None, fail_upload=False):
     from tests.conftest import FakePage
 
-    state = {"url": "https://blog.naver.com/deongdion/postwrite"}
+    state = {"url": "https://blog.naver.com/myblog/postwrite"}
     records = records if records is not None else [
         {
             "src": "a.png",
@@ -57,14 +57,14 @@ def make_page(records=None, fail_upload=False):
         if "replaceDocument" in script:
             return {"total": 3, "skipped": 0}
         if "runDialog" in script:
-            page.url = "https://blog.naver.com/deongdion/223999999999"
+            page.url = "https://blog.naver.com/myblog/223999999999"
             return {"ok": True, "steps": ["open", "confirm"], "tagsMissed": 1}
         if "saveDraft" in script:
             return {"ok": True}
         if "dialogStep" in script:
             return {"done": True}
         if "fetch(" in script:
-            return {"isSuccess": True, "result": {"isLoggedIn": True, "domainIdOrUserId": "deongdion"}}
+            return {"isSuccess": True, "result": {"isLoggedIn": True, "domainIdOrUserId": "myblog"}}
         return None
 
     page.handler = handler
@@ -102,7 +102,7 @@ def test_mode_validation() -> None:
 
 
 def test_upload_images_reads_records() -> None:
-    publisher = NaverBlogPublisher("deongdion", page=make_page())
+    publisher = NaverBlogPublisher("myblog", page=make_page())
     publisher.open_editor()
     uploads, failed = publisher.upload_images(document(), {"a.png": b"\x89PNG"})
     assert failed == []
@@ -110,7 +110,7 @@ def test_upload_images_reads_records() -> None:
 
 
 def test_upload_images_missing_local_file() -> None:
-    publisher = NaverBlogPublisher("deongdion", page=make_page())
+    publisher = NaverBlogPublisher("myblog", page=make_page())
     publisher.open_editor()
     uploads, failed = publisher.upload_images(document(), {})
     assert uploads == {}
@@ -119,7 +119,7 @@ def test_upload_images_missing_local_file() -> None:
 
 def test_run_publish_mode() -> None:
     page = make_page()
-    publisher = NaverBlogPublisher("deongdion", page=page)
+    publisher = NaverBlogPublisher("myblog", page=page)
     result = publisher.run(
         document(),
         PublishPlan(mode="publish", tags=["가"]),
@@ -129,19 +129,19 @@ def test_run_publish_mode() -> None:
     assert result.mode == "publish"
     assert result.uploaded == 1
     assert result.tags_missed == 1
-    assert result.url.startswith("https://blog.naver.com/deongdion/")
+    assert result.url.startswith("https://blog.naver.com/myblog/")
     script = page.script_for("window.__NB.runDialog(")
     assert script and '"tags": ["가"]' in script
 
 
 def test_run_blocks_when_images_missing() -> None:
-    publisher = NaverBlogPublisher("deongdion", page=make_page())
+    publisher = NaverBlogPublisher("myblog", page=make_page())
     with pytest.raises(PublishBlocked):
         publisher.run(document(), PublishPlan(mode="publish"), images={})
 
 
 def test_run_editor_mode_allows_missing_images() -> None:
-    publisher = NaverBlogPublisher("deongdion", page=make_page())
+    publisher = NaverBlogPublisher("myblog", page=make_page())
     result = publisher.run(document(), PublishPlan(mode="editor"), images={})
     assert result.ok is True
     assert result.failed_images
@@ -149,7 +149,7 @@ def test_run_editor_mode_allows_missing_images() -> None:
 
 def test_run_draft_mode() -> None:
     page = make_page()
-    publisher = NaverBlogPublisher("deongdion", page=page)
+    publisher = NaverBlogPublisher("myblog", page=page)
     result = publisher.run(document(), PublishPlan(mode="draft"), images={"a.png": b"\x89PNG"})
     assert result.mode == "draft"
     assert page.scripts("saveDraft")
@@ -157,7 +157,7 @@ def test_run_draft_mode() -> None:
 
 def test_run_schedule_mode() -> None:
     page = make_page()
-    publisher = NaverBlogPublisher("deongdion", page=page)
+    publisher = NaverBlogPublisher("myblog", page=page)
     result = publisher.run(
         document(),
         PublishPlan(mode="schedule", schedule_at="2099-01-02 09:07"),
@@ -176,6 +176,6 @@ def test_no_session_raises_configured(monkeypatch) -> None:
     from components import session
 
     monkeypatch.setattr(session, "DEFAULT_STATE", "/nonexistent/state.json")
-    publisher = NaverBlogPublisher("deongdion", storage_state="/nonexistent/state.json")
+    publisher = NaverBlogPublisher("myblog", storage_state="/nonexistent/state.json")
     with pytest.raises(publish.NotConfigured):
         publisher.start()
