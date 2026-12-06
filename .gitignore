@@ -1,0 +1,19 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+# 발행 산출물 · 로그인 세션은 절대 커밋하지 않는다
+storage_state*.json
+*.session.json
+out/
+output/
+secrets/
+.env

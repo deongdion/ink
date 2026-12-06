@@ -1,0 +1,9 @@
+name: simple
+description: 짧은 글 — 본문 → 사진 → 본문 → 태그
+version: 1
+textStyle: {}
+blocks:
+  - text
+  - image
+  - text
+  - hashtags

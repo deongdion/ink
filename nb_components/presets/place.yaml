@@ -1,0 +1,15 @@
+name: place
+description: 장소 소개 — 지도 → 사진 → 기본 정보 표 → 총평
+version: 1
+textStyle: {}
+blocks:
+  - text(head)
+  - map
+  - image
+  - text
+  - table
+  - text(section)
+  - image
+  - text
+  - quote(default_center)
+  - hashtags

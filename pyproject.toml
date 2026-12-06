@@ -1,0 +1,45 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "nb-components"
+version = "0.1.0"
+description = "네이버 블로그 스마트에디터 ONE 블럭 컴포넌트 · 템플릿 · 채우기 · 발행 (PC·크롬 확장 불필요)"
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "MIT" }
+authors = [{ name = "deongdion" }]
+keywords = ["naver", "blog", "smarteditor", "playwright", "mcp", "template"]
+classifiers = [
+  "Programming Language :: Python :: 3.12",
+  "Operating System :: OS Independent",
+]
+dependencies = [
+  "PyYAML>=6.0",
+]
+
+[project.optional-dependencies]
+# 발행(Playwright) — 설치하면 브라우저도 한 번 받아야 한다: playwright install chromium
+publish = ["playwright>=1.40"]
+# MCP 서버 — 피클 밖의 MCP 클라이언트에서도 쓸 수 있다
+mcp = ["mcp>=1.2"]
+# 더미 사진(5조각 콜라주) 생성
+images = ["Pillow>=10"]
+# 개발
+dev = ["pytest>=8", "playwright>=1.40", "mcp>=1.2", "Pillow>=10"]
+
+[project.scripts]
+nb-blog = "nb_components.cli:main"
+nb-blog-mcp = "nb_components.mcp_server:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["nb_components"]
+
+[tool.hatch.build.targets.sdist]
+include = ["nb_components", "tests", "examples", "README.md"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+filterwarnings = ["error::DeprecationWarning:nb_components.*"]

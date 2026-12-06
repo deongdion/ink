@@ -1,0 +1,561 @@
+# nb-components
+
+네이버 블로그 **스마트에디터 ONE** 글을 코드로 만든다 — 블럭 컴포넌트 → 템플릿 → 채우기 → 미리보기 → 발행 → 성과 조회까지.
+
+> **사용자 PC도, 크롬 확장도 필요 없다.**
+> 이 도구는 피클의 리눅스 샌드박스/서버에서 **단독으로** 돈다. 발행은 Playwright 가
+> 네이버 글쓰기 화면을 직접 열어 조작하고, 로그인은 `storage_state.json`(쿠키)만 있으면
+> 된다. `chrome.*` API 나 사용자 컴퓨터의 로컬 데몬에 기대는 코드는 한 줄도 없다.
+
+```
+블럭(blocks) → 템플릿(templates) → 채우기(fill) → 문서(SE JSON)
+                                                   ├→ 미리보기(preview.html)
+                                                   ├→ 발행(payload → Playwright)
+                                                   └→ 브릿지(browser_evaluate, 보조)
+성과: 크리에이터 어드바이저(stats) · 애드포스트(adpost)
+```
+
+---
+
+## 1. 설치
+
+Python 3.12 이상.
+
+```bash
+pip install -e .                 # 핵심(블럭·템플릿·채우기·미리보기)
+pip install -e ".[publish]"      # 발행·통계·애드포스트까지 (Playwright)
+playwright install chromium      # 발행용 브라우저 한 번 받기
+pip install -e ".[mcp]"          # MCP 서버까지
+pip install -e ".[images]"       # 더미 사진(5조각 콜라주) 생성
+```
+
+설치하면 `nb-blog` 명령이 생긴다. PATH 에 없으면 `python -m nb_components` 로 똑같이 쓴다.
+
+```bash
+nb-blog --version
+nb-blog blocks
+```
+
+---
+
+## 2. 5분 예제
+
+```bash
+nb-blog example --out my-post           # content.yaml · theme.yaml · template.yaml · blocks.yaml
+nb-blog fill --template my-post/template.yaml \
+             --content my-post/content.yaml \
+             --out my-post/doc.json \
+             --preview my-post/preview.html
+```
+
+`preview.html` 을 열면 발행될 글의 모양이 보인다. 이어서:
+
+```bash
+nb-blog payload --document my-post/doc.json --out my-post/payload.json
+nb-blog bridge-js --document my-post/doc.json --out my-post/bridge
+```
+
+`payload.json` 은 네이버 편집기가 발행에 실제로 보내는 모양이고, `bridge/` 는
+브라우저에서 바로 실행할 JS 묶음이다(7장).
+
+---
+
+## 3. CLI
+
+모든 명령은 표준출력에 JSON 한 덩어리를 낸다 — `ok` 가 `false` 면 `error` 가 있다.
+피클의 `shell` 에서 그대로 파싱해 쓰면 된다.
+
+| 명령 | 하는 일 |
+| --- | --- |
+| `blocks [--show NAME] [--registry FILE]` | 기본 블럭 + 내장/커스텀 프리셋 목록 |
+| `template list` / `show NAME` / `validate NAME…` | 템플릿 보기·검사 |
+| `template build NAME --out doc.json [--image-slots N]` | 빈 문서(슬롯 지도 포함) 만들기 |
+| `template save FILE --out PATH` | 템플릿 저장(사용자 폴더 또는 지정 경로) |
+| `fill --template … --content … --out …` | 템플릿 + 콘텐츠 → 완성 문서 |
+| `preview --document doc.json --out preview.html` | 브라우저 미리보기 |
+| `payload --document doc.json [--uploads …] [--signs …]` | 발행 폼 문서 만들기 |
+| `bridge-js --document doc.json --out DIR` | `browser_evaluate` 용 JS 묶음 |
+| `publish --document … --blog-id … --mode …` | Playwright 로 발행 |
+| `stats [--interval day/week/month] …` | 크리에이터 어드바이저 성과 |
+| `adpost [--start …] [--end …]` | 애드포스트 수익·노출·클릭 |
+| `session import/info/check` | 로그인 세션(쿠키) 관리 |
+| `login --headed` | 브라우저로 로그인하고 세션 저장 |
+| `theme list/show/export` | 테마 프리셋 보기·내보내기 |
+| `example --out DIR` | 예시 파일 묶음 |
+| `mcp` | MCP 서버(stdio) |
+
+공통 옵션: `--theme default|classic|파일`, `--theme-override key=value`,
+`--registry 커스텀블럭.yaml`(여러 번), `--out`.
+
+---
+
+## 4. 블럭
+
+스마트에디터 ONE 문서는 `@ctype` 을 가진 컴포넌트 목록이다. 이 패키지는 실측으로
+확인한 모양(`MachineManager backend/app/se/build.py`)을 그대로 만든다.
+
+| 슬롯 | 컴포넌트 | 설명 |
+| --- | --- | --- |
+| `text` | `text` | 본문. 줄바꿈 하나가 문단 하나 |
+| `text(head)` | `text` | 첫 줄을 소제목으로 (`fs19` 굵게) |
+| `text(section)` | `text` | 첫 줄을 큰 섹션 제목으로 (`fs34` 굵게) |
+| `quote(default_center)` | `quotation` | 인용구. 모양 + 정렬 접미사 |
+| `image` | `image` | 사진 한 장 |
+| `hidden` | `image` | 네이버 사진 주소를 그대로 가리키는 사진(업로드 안 함) |
+| `dummy` | `image` ×5 | 사진 한 장을 세로 5조각 콜라주로 |
+| `sticker` | `sticker` | 정적/애니메이션 스티커 |
+| `line(line5)` | `horizontalLine` | 가로 구분선 |
+| `table` | `table` | 표. 마크다운 표를 넣으면 자동 변환 |
+| `link` | `oglink` | 링크 카드 |
+| `map(12345)` | `placesMap` | 네이버 지도(장소 고정) |
+| `hashtags` | `text` | 해시태그 줄 |
+| `newline` | `text` | 빈 줄 |
+
+`maps`·`hidden`·`dummy` 처럼 채우기가 필요한 칸은 콘텐츠 사전의 `places` ·
+`hiddenImages` · `dummyImages` 로 채운다.
+
+---
+
+## 5. 템플릿
+
+템플릿은 **블럭 순서**만 적는다. 슬롯 문자열 또는 구조화 정의 둘 다 된다.
+
+```yaml
+name: review
+description: 후기·리뷰
+textStyle: {}          # 비우면 테마가 채운다
+blocks:
+  - text(head)
+  - text
+  - image
+  - quote(default_center)
+  - text(section)
+  - table
+  - line(line5)
+  - hashtags
+```
+
+```yaml
+blocks:
+  - type: text
+    pinned: head        # text(head) 와 같다
+  - type: quote
+    pinned: default_center
+  - type: link
+    url: https://example.com
+```
+
+내장 템플릿: `review` · `info` · `place` · `simple`.
+사용자 템플릿은 `~/.nb_components/templates/`(또는 `NB_TEMPLATES_DIR`)에 두면 이름으로
+불러온다. 저장은 `nb-blog template save my.yaml`.
+
+### 콘텐츠 사전
+
+```yaml
+title: "글 제목"
+texts: ["첫 칸", "둘째 칸", "셋째 칸"]     # text/head/section 칸 순서대로
+quotes: [{text: "한 줄", style: default_center}]
+tables: [[["항목", "값"], ["무게", "1kg"]]]
+links: [{url: "https://example.com"}]      # 링크 카드
+inlineLinks: [{text: "예약하기", url: "https://…", at: tail}]   # at: first|head|middle|tail
+hashtags: ["여행", "준비물"]
+images: [[{url: "./photo.jpg", width: 1200, height: 800}]]       # 사진 칸 순서대로 후보들
+hiddenImages: [{src: "https://blogfiles.pstatic.net/…?type=w1", width: 800, height: 600}]
+dummyImages: ["./photo.jpg"]
+places: {"12345": {placeId: "12345", name: "가게", address: "서울", latlng: {latitude: 37.5, longitude: 127.0}}}
+mapPlaces: [{placeId: "12345", …}]
+hashtagsAnywhere: false      # true 면 템플릿 칸을 빼고 글 끝에 하나만
+textStyle: {headingNumber: "1"}
+hook: "썸네일 문구"           # 대표 사진에 얹을 문구
+cover: 0                     # 문구를 얹을 사진 칸
+```
+
+* 본문에 `| a | b |` 마크다운 표가 있으면 그 칸 **바로 뒤**에 표 블럭이 생긴다.
+* 효과를 얹으려면 조각 목록으로 넘긴다:
+  `texts: [[{text: "굵게", style: {bold: true, color: "#333d4b"}}]]`.
+* 빈 자리는 `unfilled` 로 돌아온다 — `--strict` 면 exit code 2.
+
+---
+
+## 6. 테마 — 기본 디자인과 쉬운 수정
+
+기본 테마(`default`)는 deongdion 블로그의 실제 글
+[224408769532](https://blog.naver.com/deongdion/224408769532) 에서 읽은 스타일이다.
+
+| 값 | 기본값 | 대응 |
+| --- | --- | --- |
+| `font_family` | `nanumsquare` | `se-ff-nanumsquare` |
+| `title_size` | `fs34` | 본문 속 섹션 제목 |
+| `head_size` | `fs19` | 소제목 |
+| `body_size` | `fs16` | 본문 |
+| `note_size` | `fs13` | 각주·캡션 |
+| `text_color` | `#333d4b` | 본문·제목 글자 |
+| `muted_color` | `#5f6b7b` | 각주·캡션 |
+| `highlight_bg` | `#dcebfd` | 형광펜 배경 |
+| `table_border_color` | `#dde2e6` | 표 테두리(미리보기) |
+| `table_header_bg` | `#f0f2f3` | 표 머리글 배경 |
+| `table_header_color` | `#333d4b` | 표 머리글 글자 |
+| `table_cell_color` | `#4e5968` | 표 본문 셀 글자 |
+| `quote_layout` / `line_layout` | `default_center` / `line5` | 인용구·구분선 기본 모양 |
+
+바꾸는 길은 셋이고 결과는 같다.
+
+```bash
+# 1) 프리셋
+nb-blog fill --theme classic …
+# 2) 파일
+nb-blog theme export default --out theme.yaml
+#     → theme.yaml 을 고친 뒤
+nb-blog fill --theme theme.yaml …
+# 3) CLI 한두 값만
+nb-blog fill --theme-override body_size=fs15 --theme-override text_color=#222222 …
+```
+
+```python
+from nb_components import Theme
+theme = Theme.default().with_values(body_size="fs15", highlight_bg="#fef3c7")
+theme.save("theme.yaml")
+```
+
+프리셋: `default`(224408769532 스타일) · `classic`(nanumgothic·연회색 표).
+
+> 표 **테두리 색**은 문서 모델에 싣지 않는다(네이버가 모르는 열쇠는 발행 거부 위험).
+> 미리보기에만 반영되고, 실제 표는 네이버 기본 가는선으로 나간다. 머리글 배경·셀
+> 글자색은 셀 값이라 그대로 발행된다.
+
+---
+
+## 7. 커스텀 블럭
+
+기본 블럭에 없는 "내 블럭"을 등록해 템플릿에서 이름으로 쓴다.
+
+### Python 데코레이터
+
+```python
+from nb_components import BlockRegistry, blocks
+
+registry = BlockRegistry.builtin()
+
+@registry.register("cta", description="가운데 문구 + 링크 카드")
+def cta(ctx):
+    return [
+        blocks.text_block(ctx.id("t"), ctx.get("text"), align="center"),
+        blocks.create_block("link", ctx.id("l")),
+    ]
+```
+
+### YAML/JSON 정의 (코드 없이)
+
+```yaml
+blocks:
+  cta_box:
+    description: 가운데 문구 + 안내 박스
+    blocks:
+      - type: text
+        text: "{text}"          # 콘텐츠 값으로 채워진다
+        align: center
+        style: {bold: true}
+      - type: quote
+        layout: default_center
+        from: note
+```
+
+```bash
+nb-blog blocks --registry blocks.yaml
+nb-blog fill --template my.yaml --registry blocks.yaml --content content.yaml
+```
+
+지원하는 단계: `text` · `head` · `quote` · `line` · `image` · `hidden` · `dummy` ·
+`sticker` · `table` · `link` · `map` · `hashtags` · `blank` · `blocks`(중첩).
+
+---
+
+## 8. 발행 — Playwright (PC·확장 불필요)
+
+### 8.1 로그인 세션
+
+세 가지 길, 모두 같은 `storage_state.json` 을 만든다.
+
+```bash
+# ① 쿠키 붙여넣기 (가장 실용적)
+nb-blog session import --cookie "NID_AUT=…; NID_SES=…" --out storage_state.json
+
+# ② 환경변수
+export NAVER_NID_AUT=… NAVER_NID_SES=…
+#    또는 NAVER_COOKIE="NID_AUT=…; NID_SES=…"
+
+# ③ 화면이 있는 환경에서 직접 로그인
+nb-blog login --headed --out storage_state.json
+
+# 확인
+nb-blog session info --storage-state storage_state.json
+nb-blog session check --storage-state storage_state.json
+```
+
+세션 파일은 `0600` 으로 저장되고 `.gitignore` 에 들어 있다. 쿠키 값은 로그·보고에
+남기지 않는다(`session info` 는 이름과 만료만 보여준다).
+
+### 8.2 발행
+
+```bash
+# 계획만 확인 (브라우저를 열지 않는다)
+nb-blog publish --document doc.json --blog-id deongdion \
+  --mode schedule --at "2026-12-07 09:00" --category 여행 --tags "여행,준비물" \
+  --visibility public --dry-run
+
+# 편집기에 넣기만 (사람이 확인하고 발행)
+nb-blog publish --document doc.json --blog-id deongdion --mode editor --headed
+
+# 임시저장
+nb-blog publish --document doc.json --blog-id deongdion --mode draft \
+  --images images.json --storage-state storage_state.json
+
+# 즉시 발행 / 예약 발행
+nb-blog publish --document doc.json --blog-id deongdion --mode publish \
+  --category 여행 --tags "여행,준비물" --visibility public \
+  --images images.json --storage-state storage_state.json
+nb-blog publish --document doc.json --blog-id deongdion --mode schedule \
+  --at "2026-12-07 09:00" --category 여행 --images images.json
+```
+
+`images.json` 은 문서의 사진 `src` → 파일 경로(또는 URL)다. 목록으로 주면 문서 사진
+순서대로 붙는다. 사진은 Playwright 가 편집기 캔버스에 `paste` 이벤트로 넣고,
+네이버가 스스로 업로드한다(확장이 하던 것과 같은 길).
+
+```json
+{
+  "./photo.jpg": "/home/me/photos/photo.jpg",
+  "https://example.com/b.png": "https://example.com/b.png"
+}
+```
+
+발행 절차(내부):
+
+1. `blog.naver.com/{blog_id}/postwrite` 열기 → `mainFrame` → `SmartEditor` 준비 확인
+2. 사진 붙여넣기 → 올라온 주소(pstatic)가 될 때까지 폴링
+3. `oglink` 서명·지도 그림 채우기
+4. `setComponentList` 로 문서 전체 교체 (제목·대표·배너 포함)
+5. (선택) `--dwell 초` 만큼 머문 뒤 발행 대화상자에서 카테고리·태그·공개설정·예약
+
+**주의**
+
+* `--category` 는 이름이 **정확히** 같아야 한다. 못 찾으면 발행하지 않고 멈춘다
+  (엉뚱한 게시판에 공개되는 것보다 낫다).
+* `--visibility` 는 `public|neighbor|mutual|private`. 대화상자에서 못 찾으면 발행하지 않는다.
+* 예약은 지금부터 **5분 뒤 이후**만 된다. 편집기는 분을 10분 단위로만 고른다.
+* 사진을 하나라도 못 올리면 발행/예약하지 않는다(`--allow-missing-images` 로 풀 수 있다).
+* 연달아 발행하면 네이버가 튕길 수 있다 — `--dwell 30` 이상을 권한다.
+* 발행은 사용자 계정으로 나가는 일이다. 본인 계정·본인 글에만 쓰고, 네이버 정책을 따른다.
+
+---
+
+## 9. 브릿지 — `browser_evaluate` 보조 수단
+
+1급 길은 8장의 Playwright 발행이다. 이쪽은 이미 열려 있는 편집기 탭이나 브라우저
+도구만 있는 환경을 위한 보조 수단이며, 역시 `chrome.*` 를 쓰지 않는 순수 페이지 JS다.
+
+```bash
+nb-blog bridge-js --document doc.json --out bridge
+# bridge/bridge.js · payload.json · scripts.json · RUN.md
+```
+
+`bridge.js` 를 한 번 실행하면 `window.__NB` 가 생긴다.
+
+```js
+window.__NB.probe()                                     // 편집기 준비?
+await window.__NB.uploadBatch([{key, base64, mime}])    // 사진 올리고 기록 받기
+window.__NB.replaceDocument(components, "제목", "nanumsquare")
+await window.__NB.runDialog({category, tags, visibility, date, hour, minute})
+```
+
+`RUN.md` 에 차례와 인자가 적혀 있다. 업로드 기록을 받았으면
+`nb-blog payload --document doc.json --uploads uploads.json` 으로 발행 폼을 만들고
+`replaceDocument` 에 넘기면 된다.
+
+---
+
+## 10. 블로그 성과 — 크리에이터 어드바이저
+
+`https://creator-advisor.naver.com` 이 화면에 그리는 것과 같은 API 를 같은 세션으로
+부른다. 서명은 실측 그대로다.
+
+```
+X-CA-Sig   = HMAC-SHA256("GET|/api/v6/…|<ts>|<nonce>", key)
+key        = 쿠키 __ca_key 값의 "." 앞부분      (Max-Age 1800)
+X-CA-Ts    = epoch ms,  X-CA-Nonce = uuid4
+```
+
+```bash
+nb-blog stats --interval day --days 7 --storage-state storage_state.json
+nb-blog stats --interval week --date 2026-11-30
+nb-blog stats --channels
+nb-blog stats --raw-path /integrated-analysis/view-count \
+  --param interval=day --param startDate=2026-12-01 --param endDate=2026-12-05
+nb-blog stats --include views,popular,keywords --out stats.json
+```
+
+응답에는 `views`(조회수 시계열·합), `visitors`, `popular`, `keywords`, `referrers`,
+`demographics`, `devices`, `hours`, `soaring`, `text`(사람이 읽는 요약)이 담긴다.
+한 구역이 실패해도 나머지는 오고 `errors` 에 남는다.
+
+사용하는 경로(2026-12-06 사이트 번들에서 확인):
+
+| 이름 | 경로 |
+| --- | --- |
+| 채널 | `/api/v6/accounts/channels` |
+| 조회수 | `/api/v6/integrated-analysis/view-count` |
+| 방문자 | `/api/v6/integrated-analysis/uv-count` |
+| 인기 게시물 | `/api/v6/inflow-analysis/popular-contents` |
+| 유입 검색어 | `/api/v6/inflow-analysis/referrer-query` |
+| 유입 경로 | `/api/v6/inflow-analysis/referrer-domain` |
+| 성별·연령 | `/api/v6/integrated-analysis/demo-distribution` |
+| 기기 | `/api/v6/integrated-analysis/device-distribution` |
+| 시간대 | `/api/v6/integrated-analysis/hour-distribution` |
+
+사이트가 경로를 바꾸면 `NB_CA_VIEW_COUNT=/api/v7/...` 같은 환경변수나
+`CAClient.get(path, …)` 로 바로 잡을 수 있다.
+
+오류는 뜻이 분명하게 돌아온다: 401 세션 만료 · 403 키/권한 · 406 채널 미선택 ·
+400 아직 집계 전 · 429 너무 잦음.
+
+---
+
+## 11. 애드포스트 — 예상 수익·노출·클릭
+
+같은 네이버 세션으로 `adpost.naver.com` 의 API 를 부른다(2026-12-06 번들에서 확인).
+
+| 이름 | 경로 |
+| --- | --- |
+| 로그인·게시자 | `/api/logins` |
+| 매체(블로그) | `/api/medias/{publisherId}` |
+| 매출 보고서 | `/api/report/sales?startDate&endDate&publisherId` |
+| 예상 수익 | `/api/report/revenue?startDate&endDate&publisherId&clipRequired=true` |
+| 일별 수익 | `/api/report/revenue/daily?requestDate&publisherId` |
+| 지급 내역 | `/api/report/payment?startDate&endDate&publisherId` |
+
+```bash
+nb-blog adpost --start 2026-12-01 --end 2026-12-05 --storage-state storage_state.json
+nb-blog adpost --report sales --start 2026-12-01 --end 2026-12-05
+nb-blog adpost --report media
+nb-blog adpost --report table --table-of revenue     # API 가 막힐 때 화면 표 읽기
+```
+
+응답: `sales{impressions, clicks, ctr, sales, rows}` · `revenue{revenue, rows}` ·
+`media[]` · `text`. 애드포스트 미가입·심사중·세션 만료면 그 사실을 그대로 알린다
+(401/403). 기본 기간은 **어제까지 7일**이다(애드포스트는 전날까지 확정).
+
+---
+
+## 12. MCP
+
+```bash
+nb-blog mcp          # 또는 nb-blog-mcp / python -m nb_components.mcp_server
+```
+
+`mcp` 패키지가 없으면 설치 안내를 내고 끝난다(핵심 기능은 설치 없이 CLI/모듈로 동작).
+
+도구: `list_blocks` · `list_templates_tool` · `get_template` · `build_document` ·
+`fill_document` · `save_template_tool` · `publish_payload` · `preview_document` ·
+`export_browser_bridge` · `publish_document_tool` · `get_blog_stats` ·
+`get_blog_channels` · `get_ca_raw` · `get_adpost_stats` · `get_session_info`.
+
+---
+
+## 13. Python 모듈로 쓰기
+
+```python
+from nb_components import Theme, fill
+from nb_components.publish_form import to_publish_document
+
+result = fill(
+    "review",
+    {"title": "제목", "texts": ["본문"], "hashtags": ["태그"]},
+    theme=Theme.default(),
+)
+document = result.document
+
+payload = to_publish_document(document, uploads={}, signs={})
+```
+
+발행:
+
+```python
+from nb_components.publish import NaverBlogPublisher, PublishPlan
+
+with NaverBlogPublisher("deongdion", storage_state="storage_state.json") as publisher:
+    result = publisher.run(
+        document,
+        PublishPlan(mode="draft", category="여행", tags=["여행"]),
+        images={"./photo.jpg": "/home/me/photo.jpg"},
+    )
+    print(result.to_dict())
+```
+
+통계:
+
+```python
+from nb_components.analytics import CAClient, blog_stats
+
+with CAClient(storage_state="storage_state.json") as client:
+    report = blog_stats(client, interval="week", days=4)
+    print(report["views"]["total"], report["popular"][:3])
+```
+
+---
+
+## 14. 보안과 주의
+
+* **세션 파일에는 로그인 쿠키가 들어 있다.** `storage_state.json` 은 `0600` 으로
+  저장되고 `.gitignore` 에 있다. 남에게 보내지 말고, 필요 없으면 지운다.
+* 이 도구는 **본인 계정의 본인 데이터**만 다룬다. 남의 블로그·계정을 긁는 데 쓰지 않는다.
+* 발행은 되돌리기 어렵다. 처음에는 `--mode editor` 또는 `--dry-run` 으로 확인하고,
+  `--mode draft` 로 임시저장해 본 뒤 발행하는 편이 안전하다.
+* 네이버 화면·API 는 예고 없이 바뀐다. 셀렉터가 안 맞으면 발행은 **누르기 전에**
+  멈추고 이유를 말한다. 그때 `nb-blog publish --mode editor --headed` 로 화면을 보며
+  확인하면 된다.
+* 발행 자동화는 네이버 이용약관과 계정 상태의 영향을 받는다. 과도한 연속 발행을
+  피하고 `--dwell` 로 간격을 둔다.
+
+---
+
+## 15. 개발
+
+```bash
+pip install -e .
+pip install pytest
+python -m pytest -q
+```
+
+테스트는 네트워크·브라우저 없이 돈다(Playwright 페이지·세션 대역 사용). 브릿지 JS
+문법은 Playwright 동봉 node 로 `--check` 한다(없으면 건너뜀).
+
+```
+nb_components/
+  blocks.py        SE 블럭 골격 (실측 모양)
+  tables.py        표 · 마크다운 표 변환
+  registry.py      커스텀 블럭 레지스트리
+  templates.py     템플릿 문법 · 내장 템플릿 · 보관함
+  theme.py         테마(default/classic) · 적용
+  fill.py          템플릿 + 콘텐츠 → 문서
+  publish_form.py  문서 → 발행 폼 (publish-form.ts 이식)
+  publish.py       Playwright 발행기
+  browser.py       Playwright 세션 껍데기
+  session.py       로그인 세션(쿠키/storage_state)
+  analytics.py     크리에이터 어드바이저
+  adpost.py        애드포스트
+  js_bridge.py     browser_evaluate 용 JS 조각
+  bridge/nb_bridge.js  페이지 안에서 도는 순수 JS
+  preview.py       HTML 미리보기
+  cli.py / mcp_server.py
+  presets/         내장 템플릿 YAML
+```
+
+---
+
+## 16. 참고
+
+이 패키지의 문서 모델·발행 절차는 MachineManager 의 실측 구현
+(`backend/app/se/build.py`, `backend/app/tables.py`,
+`extension/src/naver/publish-form.ts`, `extension/src/naver/editor-insert.ts`,
+`extension/src/report/collector.ts`)을 옮긴 것이다. 원본은 확장 프로그램용이었고,
+이 패키지는 **확장·사용자 PC 없이** 같은 일을 하도록 다시 묶었다.

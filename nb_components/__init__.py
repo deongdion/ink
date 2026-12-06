@@ -1,0 +1,78 @@
+"""nb_components — 네이버 블로그 스마트에디터 ONE 블럭 도구.
+
+블럭 컴포넌트 → 템플릿 → 채우기 → 발행 → 성과 조회까지, 사용자 PC·크롬 확장
+없이 피클/서버에서 단독으로 도는 모음이다.
+
+    from nb_components import Template, Theme, fill, BlockRegistry
+
+    theme = Theme.default()            # 224408769532 글에서 읽은 스타일
+    result = fill("review", {"title": "제목", "texts": ["본문"]}, theme=theme)
+    document = result.document
+
+CLI 는 ``nb-blog``, MCP 서버는 ``nb-blog-mcp``.
+"""
+
+from __future__ import annotations
+
+from .blocks import (
+    ALIGN_SUFFIXES,
+    DEFAULT_OVERLAY,
+    DUMMY_PIECES,
+    DUMMY_SIZE,
+    HEAD_PIN,
+    HEAD_TEXT,
+    NOTE_MARKS,
+    SECTION_PIN,
+    SECTION_TEXT,
+    SLOTS,
+    create_block,
+    parse_slot,
+    split_align,
+    sticker_url,
+)
+from .fill import FillResult, Layout, apply_content, document_from_template, fill, with_represent_image
+from .publish_form import Upload, to_publish_document
+from .registry import BlockContext, BlockRegistry, RegistryError, default_registry
+from .templates import BlockSpec, Template, TemplateError, list_templates, save_template, templates_dir
+from .theme import Theme, ThemeError, load_theme
+
+__version__ = "0.1.0"
+
+__all__ = [
+    "ALIGN_SUFFIXES",
+    "BlockContext",
+    "BlockRegistry",
+    "BlockSpec",
+    "DEFAULT_OVERLAY",
+    "DUMMY_PIECES",
+    "DUMMY_SIZE",
+    "FillResult",
+    "HEAD_PIN",
+    "HEAD_TEXT",
+    "Layout",
+    "NOTE_MARKS",
+    "RegistryError",
+    "SECTION_PIN",
+    "SECTION_TEXT",
+    "SLOTS",
+    "Template",
+    "TemplateError",
+    "Theme",
+    "ThemeError",
+    "Upload",
+    "apply_content",
+    "create_block",
+    "default_registry",
+    "document_from_template",
+    "fill",
+    "list_templates",
+    "load_theme",
+    "parse_slot",
+    "save_template",
+    "split_align",
+    "sticker_url",
+    "templates_dir",
+    "to_publish_document",
+    "with_represent_image",
+    "__version__",
+]

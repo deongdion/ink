@@ -1,0 +1,13 @@
+{
+  "./photo.jpg": {
+    "url": "https://blogfiles.pstatic.net/MjAyNjEy/fake.jpg",
+    "path": "fake",
+    "domain": "https://blogfiles.pstatic.net",
+    "fileName": "photo.jpg",
+    "width": 1200,
+    "height": 800,
+    "originalWidth": 1200,
+    "originalHeight": 800,
+    "fileSize": 123456
+  }
+}

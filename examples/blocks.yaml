@@ -1,0 +1,12 @@
+blocks:
+  cta_box:
+    description: 가운데 굵은 문구 + 안내 박스
+    blocks:
+    - type: text
+      text: '{text}'
+      align: center
+      style:
+        bold: true
+    - type: quote
+      layout: default_center
+      from: note
