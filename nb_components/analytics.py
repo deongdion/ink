@@ -552,14 +552,10 @@ class CAClient:
     # -- 지표 --------------------------------------------------------------
     def view_series(self, interval: str = "day", *, date: str | None = None, days: int = 7) -> dict[str, Any]:
         start, end = date_range(interval, date=date, days=days)
+        # contentType 은 보내지 않는다 — 사이트도 텍스트 전용 채널에서는 빼고 부른다.
         data = self.get(
             endpoint("view_count"),
-            self.params(
-                interval=interval,
-                startDate=start,
-                endDate=end,
-                contentType=CONTENT_TYPE,
-            ),
+            self.params(interval=interval, startDate=start, endDate=end),
         )
         return {"range": {"start": start, "end": end}, **normalize_series(data)}
 
@@ -567,7 +563,7 @@ class CAClient:
         start, end = date_range(interval, date=date, days=days)
         data = self.get(
             endpoint("uv_count"),
-            self.params(interval=interval, startDate=start, endDate=end, contentType=CONTENT_TYPE),
+            self.params(interval=interval, startDate=start, endDate=end),
         )
         return {"range": {"start": start, "end": end}, **normalize_series(data)}
 
