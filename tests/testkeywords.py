@@ -350,3 +350,26 @@ def test_verify_keyword_infers_cap_from_section_source(monkeypatch):
     monkeypatch.setattr(keywords, "searchad_volume", lambda *a, **k: None)
     result = keywords.verify_keyword("여행", limit=1)
     assert result["documents"]["capped"] is True
+
+
+def test_post_type_classifies_shape():
+    assert keywords.post_type(2000, 2, 1) == "정보형"
+    assert keywords.post_type(800, 8, 0) == "사진 후기형"
+    assert keywords.post_type(300, 1, 0) == "짧은 일상형"
+    assert keywords.post_type(1000, 3, 0) == "보통 글"
+
+
+def test_top_quality_counts_types_and_reason():
+    posts = [
+        make_post("여행 준비물", chars=2000, images=2, tables=1),
+        make_post("여행 준비물", chars=900, images=7),
+    ]
+    quality = keywords.top_quality(posts, "여행 준비물")
+    assert quality["types"] == {"정보형": 1, "사진 후기형": 1}
+    result = keywords.verify_keyword(
+        "여행 준비물",
+        documents=500,
+        posts=posts,
+        volume={"source": "none", "monthly": None},
+    )
+    assert any("상위 글 유형" in reason for reason in result["reasons"])

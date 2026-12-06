@@ -550,7 +550,8 @@ HTML 에서 블로그 글 링크를 걷어내는 쪽으로 자동으로 넘어�
   그 이상은 `1,000개 이상`으로 표시하고, 점수도 '많음'으로 보수적으로 잡는다
   (`documents.capped`).
 * **상위 5개 글 품질** — 제목에 키워드가 들어갔는지, 본문 글자 수, 사진 수, 표·소제목,
-  최근 30일 글 비율을 모아 평균을 낸다.
+  최근 30일 글 비율을 모아 평균을 낸다. 글마다 **유형**도 붙는다(정보형·사진 후기형·
+  짧은 일상형·보통 글) — 내 글을 어떤 모양으로 쓰면 되는지 바로 보인다.
 * **월간 검색량** — `NAVER_AD_API_KEY` · `NAVER_AD_SECRET_KEY` · `NAVER_AD_CUSTOMER_ID`
   가 있으면 네이버 검색광고 API(`/keywordstool`)를 부른다. **키가 없어도 오류 없이**
   문서 수·상위 글 품질만으로 점수를 낸다(이유에 그 사실이 적힌다).
@@ -560,7 +561,8 @@ HTML 에서 블로그 글 링크를 걷어내는 쪽으로 자동으로 넘어�
   "keyword": "오타루 겨울 여행",
   "documents": {"total": 1000, "capped": true, "source": "section.blog.naver.com"},
   "volume": {"source": "none", "monthly": null},
-  "top": {"count": 5, "avgChars": 4200.5, "avgImages": 12.0, "titleKeywordRatio": 0.2, "recent30Ratio": 0.8},
+  "top": {"count": 5, "avgChars": 4200.5, "avgImages": 12.0, "titleKeywordRatio": 0.2, "recent30Ratio": 0.8,
+          "types": {"사진 후기형": 3, "정보형": 2}},
   "competition": {"score": 73, "documentPressure": 0.55, "qualityPressure": 1.0, "recentPressure": 0.8},
   "goldenScore": 27,
   "grade": "경쟁 치열",

@@ -275,6 +275,17 @@ def _days_old(published: Any, now: datetime) -> int | None:
     return None
 
 
+def post_type(chars: int, images: int, tables: int) -> str:
+    """상위 글의 '블로그 유형'을 거칠게 나눈다 — 내 글을 어떤 모양으로 쓸지 정할 때 쓴다."""
+    if tables >= 1 or (chars >= 1500 and images <= 3):
+        return "정보형"
+    if images >= 5:
+        return "사진 후기형"
+    if chars < 600:
+        return "짧은 일상형"
+    return "보통 글"
+
+
 def top_quality(posts: Iterable[Mapping[str, Any]], keyword: str, *, now: datetime | None = None) -> dict[str, Any]:
     """상위 글에서 '내가 이길 수 있는지'를 가늠할 값만 뽑는다."""
     moment = (now or datetime.now(SEOUL)).astimezone(SEOUL)
@@ -284,15 +295,19 @@ def top_quality(posts: Iterable[Mapping[str, Any]], keyword: str, *, now: dateti
             continue
         stats = post.get("stats") or {}
         days = _days_old(post.get("publishedAt"), moment)
+        chars = int(stats.get("chars") or 0)
+        images = int(stats.get("images") or 0)
+        tables = int(stats.get("tables") or 0)
         rows.append(
             {
                 "title": research.clean_text(post.get("title") or "", limit=80),
                 "url": post.get("url") or "",
                 "titleHasKeyword": title_has_keyword(post.get("title"), keyword),
-                "chars": int(stats.get("chars") or 0),
-                "images": int(stats.get("images") or 0),
-                "tables": int(stats.get("tables") or 0),
+                "chars": chars,
+                "images": images,
+                "tables": tables,
                 "headings": int(stats.get("headings") or 0),
+                "type": post_type(chars, images, tables),
                 "publishedAt": post.get("publishedAt"),
                 "daysOld": days,
             }
@@ -305,6 +320,9 @@ def top_quality(posts: Iterable[Mapping[str, Any]], keyword: str, *, now: dateti
     titled = sum(1 for row in rows if row["titleHasKeyword"])
     fresh = sum(1 for row in rows if row["daysOld"] is not None and row["daysOld"] <= 30)
     known_age = sum(1 for row in rows if row["daysOld"] is not None)
+    types: dict[str, int] = {}
+    for row in rows:
+        types[row["type"]] = types.get(row["type"], 0) + 1
     return {
         "count": count,
         "avgChars": average("chars"),
@@ -315,6 +333,7 @@ def top_quality(posts: Iterable[Mapping[str, Any]], keyword: str, *, now: dateti
         "titleKeywordRatio": round(titled / count, 2) if count else 0.0,
         "recent30Count": fresh,
         "recent30Ratio": round(fresh / known_age, 2) if known_age else 0.0,
+        "types": types,
         "posts": rows,
     }
 
@@ -447,6 +466,10 @@ def _reasons(
             lines.append(f"제목에 키워드를 넣은 글 {quality.get('titleKeywordCount', 0)}/{quality.get('count')}개 — 제목 최적화 여지")
         if quality.get("recent30Ratio", 0) >= 0.6:
             lines.append(f"최근 30일 글 {quality.get('recent30Count')}편 — 최신성 경쟁이 있습니다")
+        types = quality.get("types") or {}
+        if types:
+            label = " · ".join(f"{name} {count}편" for name, count in sorted(types.items(), key=lambda item: -item[1]))
+            lines.append(f"상위 글 유형: {label}")
     else:
         lines.append("상위 글을 읽지 못했습니다 — 품질 점수는 문서 수만으로 냈습니다")
     if volume and volume.get("monthly") is not None:
