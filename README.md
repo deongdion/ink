@@ -14,7 +14,8 @@
                                                    └→ 브릿지(browser_evaluate, 보조)
 성과: 크리에이터 어드바이저(stats) · 애드포스트(adpost)
 탐색: 카테고리(categories) · 블로그 검색·글 분석(search / analyze)
-점검: 발행 전 품질 진단(audit) · 키워드 확장(keyword)
+점검: 발행 전 품질 진단(audit) · 키워드 확장·검증(keyword --verify)
+이웃: 서로이웃 목록·신청·이웃 새 글(neighbors)
 ```
 
 ---
@@ -85,6 +86,11 @@ nbblog bridge-js --document my-post/doc.json --out my-post/bridge
 | `analyze URL…` / `analyze --keyword "검색어" --limit N` | 글 구조·디자인·템플릿 슬롯 분석 |
 | `audit --content 글.yaml [--keyword "검색어"]` | 발행 전 품질·SEO 자가진단(로컬, 실패 시 exit 3) |
 | `keyword "씨앗" [--with-word "방법,후기"]` | 네이버·구글 자동완성으로 키워드 확장 |
+| `keyword "키워드" --verify` | 문서 수·상위 글 품질·(키가 있으면) 검색량 → 황금키워드 점수·등급 |
+| `neighbors list --all` | 내 이웃·서로이웃 목록 |
+| `neighbors requests --blog-id ID` | 받은 서로이웃 신청(수락 대기) |
+| `neighbors posts [--rss] [--blogs a,b]` | 이웃 새 글(섹션 ajax 또는 RSS) |
+| `neighbors add/accept/reject ID… [--dry-run]` | 서로이웃 신청·수락·거절(한도·중복·대기 가드) |
 | `session import/info/check` | 로그인 세션(쿠키) 관리 |
 | `login --headed` | 브라우저로 로그인하고 세션 저장 |
 | `theme list/show/export` | 테마 프리셋 보기·내보내기 |
@@ -498,6 +504,9 @@ nbblog audit --content posts/02.yaml --keyword "겨울 일본 여행 준비물"
 
 # 키워드 확장 — 실제 검색창이 제안하는 말만 모아 후보를 만든다
 nbblog keyword "겨울 일본 여행 준비물" --with-word "체크리스트,리스트,추천" 
+
+# 키워드 검증 — 문서 수·상위 5개 글 품질·(키가 있으면) 검색량으로 점수·등급·이유
+nbblog keyword "오타루 겨울 여행" --verify --verify-limit 5
 ```
 
 **검색**은 `section.blog.naver.com/ajax/SearchList.naver` 를 쓴다(제목·주소·블로그·
@@ -533,9 +542,87 @@ HTML 에서 블로그 글 링크를 걷어내는 쪽으로 자동으로 넘어�
 `analyze` 는 기본으로 본문 전문을 빼고 300자 미리보기만 준다 — 전문이 필요하면
 `--text` 를 붙인다.
 
+### 키워드 검증 — `keyword --verify`
+
+자료(`pdf/2-3` 14~15장)가 말하는 '반드시 검증하라'는 세 가지를 한 번에 낸다.
+
+* **문서 수** — 블로그 탭 검색의 전체 건수. 섹션 검색이 **1,000건에서 잘리므로**
+  그 이상은 `1,000개 이상`으로 표시하고, 점수도 '많음'으로 보수적으로 잡는다
+  (`documents.capped`).
+* **상위 5개 글 품질** — 제목에 키워드가 들어갔는지, 본문 글자 수, 사진 수, 표·소제목,
+  최근 30일 글 비율을 모아 평균을 낸다.
+* **월간 검색량** — `NAVER_AD_API_KEY` · `NAVER_AD_SECRET_KEY` · `NAVER_AD_CUSTOMER_ID`
+  가 있으면 네이버 검색광고 API(`/keywordstool`)를 부른다. **키가 없어도 오류 없이**
+  문서 수·상위 글 품질만으로 점수를 낸다(이유에 그 사실이 적힌다).
+
+```json
+{
+  "keyword": "오타루 겨울 여행",
+  "documents": {"total": 1000, "capped": true, "source": "section.blog.naver.com"},
+  "volume": {"source": "none", "monthly": null},
+  "top": {"count": 5, "avgChars": 4200.5, "avgImages": 12.0, "titleKeywordRatio": 0.2, "recent30Ratio": 0.8},
+  "competition": {"score": 73, "documentPressure": 0.55, "qualityPressure": 1.0, "recentPressure": 0.8},
+  "goldenScore": 27,
+  "grade": "경쟁 치열",
+  "reasons": ["문서 수 1,000개 이상 — …", "상위 5개 평균 4200.5자 …", "…"]
+}
+```
+
+점수는 **경쟁도**(문서 수 60% · 상위 글 품질 32% · 최신성 8%)와
+**황금키워드 점수**(경쟁도 75% + 검색량 25%, 검색량을 모르면 경쟁도만) 두 가지다.
+등급은 75↑ `황금키워드` · 60↑ `도전 가능` · 45↑ `경쟁 보통` · 그 아래 `경쟁 치열`.
+
 ---
 
-## 14. MCP
+## 14. 서로이웃 — `nbblog neighbors`
+
+`pdf/2-3` · `pdf/01 PART 9` 가 말하는 '이웃 관리'를 명령으로 만든 것이다. 섹션
+화면이 실제로 부르는 ajax 주소를 그대로 쓰므로 Playwright 없이도 읽고 쓴다
+(로그인 쿠키만 있으면 된다 — 8.1장).
+
+```bash
+nbblog neighbors list --all                 # 내 이웃·서로이웃 목록(전체 페이지)
+nbblog neighbors groups                     # 이웃 그룹
+nbblog neighbors requests --blog-id deongdion   # 받은 서로이웃 신청(수락 대기)
+nbblog neighbors posts                      # 이웃 새 글(섹션 ajax · 읽음 표시 포함)
+nbblog neighbors posts --rss                # 이웃 블로그 RSS 로 모으기(로그인 없이도 됨)
+nbblog neighbors posts --rss --blogs a,b --per-blog 3
+
+# 신청 — 기본은 계획만 보고, 실제로 보내려면 --dry-run 을 뺀다
+nbblog neighbors add someone another --dry-run
+nbblog neighbors add someone --limit 10 --delay 5
+nbblog neighbors accept asker --dry-run       # 받은 신청 수락
+nbblog neighbors reject asker --blog-id deongdion   # 거절(관리 화면에서 누름)
+```
+
+**읽는 주소(2026-12-06 사이트 번들에서 확인)**
+
+| 자리 | 주소 |
+| --- | --- |
+| 내 이웃 | `GET section.blog.naver.com/ajax/BuddyList.naver?page&countPerPage&type&groupId&searchText` |
+| 이웃 그룹 | `GET /ajax/BuddyGroupList.naver` |
+| 이웃 새 글 | `GET /ajax/BuddyPostList.naver?page&groupId` |
+| 받은 신청 수 | `GET /ajax/BothBuddyInviteCount.naver` |
+| 신청·수락 | `POST /ajax/BuddyAddAsync.naver` (`buddyBlogId=…`) |
+| 이웃 끊기 | `POST /ajax/BuddyRemoveAsync.naver` |
+| 받은 신청 목록 | `admin.blog.naver.com/AdminMain.naver?blogId=…&Redirect=Buddyinfo` (HTML) |
+| 이웃 새 글(RSS) | `rss.blog.naver.com/{blogId}.xml` (공개 블로그, 로그인 불필요) |
+
+**안전 가드** — 네이버는 짧은 시간에 이웃 신청을 반복하면 어뷰징으로 본다.
+
+* **하루 한도** 기본 15건(`--limit`, `NB_NEIGHBORS_DAILY_LIMIT`, 최대 50)
+* **`--dry-run`** — 아무것도 보내지 않고 누구에게 보낼지·누가 걸러졌는지와 이유만 낸다
+* **중복 방지** — 이미 이웃인 블로그, 오늘 이미 신청한 블로그는 건너뛴다
+* **건사이 대기** 기본 3초(`--delay`) — 몰아서 보내지 않는다
+* **기록** `~/.components/neighboractivity.json` (0600, 30일 보관, `--state` 로 위치 변경)
+
+거절은 섹션 ajax 에 열린 주소가 없어 관리 화면의 '거절' 단추를 누른다(Playwright 필요,
+`--headed` 로 화면 확인 가능). 받은 신청 목록도 같은 화면 HTML 을 읽으므로, 네이버가
+화면을 바꾸면 `parse_received_requests` 의 선택자만 고치면 된다.
+
+---
+
+## 15. MCP
 
 ```bash
 nbblog mcp          # 또는 nbblogmcp / python -m components.mcpserver
@@ -547,11 +634,13 @@ nbblog mcp          # 또는 nbblogmcp / python -m components.mcpserver
 `fill_document` · `save_template_tool` · `publish_payload` · `preview_document` ·
 `export_browser_bridge` · `publish_document_tool` · `get_blog_stats` ·
 `get_blog_channels` · `get_ca_raw` · `get_adpost_stats` · `get_blog_categories` ·
-`search_blogs` · `analyze_blog_post` · `analyze_blog_keyword` · `get_session_info`.
+`search_blogs` · `analyze_blog_post` · `analyze_blog_keyword` · `get_session_info` ·
+`get_neighbors` · `get_neighbor_posts` · `get_neighbor_requests` · `add_neighbors` ·
+`verify_keyword_tool`.
 
 ---
 
-## 15. Python 모듈로 쓰기
+## 16. Python 모듈로 쓰기
 
 ```python
 from components import Theme, fill
@@ -611,9 +700,25 @@ report = analyze_search("겨울 일본 여행 준비물", limit=3)
 print(report["summary"]["commonPattern"])
 ```
 
+키워드 검증·서로이웃:
+
+```python
+from components import verify_keyword
+from components.neighbors import fetch_buddies, send_requests
+
+checked = verify_keyword("오타루 겨울 여행", limit=5)
+print(checked["grade"], checked["goldenScore"], checked["reasons"])
+
+buddies = fetch_buddies(storage_state="storage_state.json", count=100)
+print(buddies["count"], buddies["mutual"])
+
+plan = send_requests(["someone"], storage_state="storage_state.json", dry_run=True)
+print(plan["planned"], plan["skipped"])
+```
+
 ---
 
-## 16. 보안과 주의
+## 17. 보안과 주의
 
 * **세션 파일에는 로그인 쿠키가 들어 있다.** `storage_state.json` 은 `0600` 으로
   저장되고 `.gitignore` 에 있다. 남에게 보내지 말고, 필요 없으면 지운다.
@@ -627,10 +732,13 @@ print(report["summary"]["commonPattern"])
   확인하면 된다.
 * 발행 자동화는 네이버 이용약관과 계정 상태의 영향을 받는다. 과도한 연속 발행을
   피하고 `--dwell` 로 간격을 둔다.
+* **서로이웃 신청도 같은 선을 지킨다.** 기본 하루 15건·건사이 3초·중복 건너뛰기가
+  걸려 있고, 처음에는 `--dry-run` 으로 계획만 본다. 거절은 관리 화면을 열어 단초를
+  누르므로 `--headed` 로 화면을 보며 하는 편이 안전하다.
 
 ---
 
-## 17. 개발
+## 18. 개발
 
 ```bash
 pip install -e .
@@ -671,7 +779,7 @@ components/
 
 ---
 
-## 18. 참고
+## 19. 참고
 
 이 패키지의 문서 모델·발행 절차는 MachineManager 의 실측 구현
 (`backend/app/se/build.py`, `backend/app/tables.py`,

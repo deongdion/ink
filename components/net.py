@@ -102,15 +102,53 @@ def fetch_text(
     encoding: str | None = None,
 ) -> str:
     """주소 하나를 읽어 글자로 돌려준다."""
+    request = _request(url, headers=headers, cookie=cookie)
+    return _open(request, url, timeout=timeout, encoding=encoding)
+
+
+def post_form(
+    url: str,
+    fields: Mapping[str, Any],
+    *,
+    headers: Mapping[str, str] | None = None,
+    cookie: str | None = None,
+    timeout: float = 15.0,
+    encoding: str | None = None,
+) -> str:
+    """폼 값(``application/x-www-form-urlencoded``)을 보내고 응답 글자를 돌려준다."""
+    body = urllib.parse.urlencode({key: value for key, value in fields.items()}).encode("utf-8")
+    merged = {"Content-Type": "application/x-www-form-urlencoded; charset=UTF-8"}
+    merged.update(headers or {})
+    request = _request(url, headers=merged, cookie=cookie, data=body)
+    return _open(request, url, timeout=timeout, encoding=encoding)
+
+
+def _request(
+    url: str,
+    *,
+    headers: Mapping[str, str] | None,
+    cookie: str | None,
+    data: bytes | None = None,
+) -> urllib.request.Request:
     request_headers = {"User-Agent": UA_PC, "Accept": ACCEPT_JSON, "Accept-Language": "ko-KR,ko;q=0.9"}
     request_headers.update(headers or {})
     if cookie:
         request_headers["Cookie"] = cookie
-    request = urllib.request.Request(url, headers=request_headers)
+    return urllib.request.Request(url, data=data, headers=request_headers)
+
+
+def _open(
+    request: urllib.request.Request,
+    url: str,
+    *,
+    timeout: float,
+    encoding: str | None,
+) -> str:
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 - 사용자가 준 주소
             data = response.read()
-            charset = response.headers.get_content_charset() or "utf-8"
+            getter = getattr(response.headers, "get_content_charset", None)
+            charset = (getter() if callable(getter) else "") or "utf-8"
     except urllib.error.HTTPError as error:
         body = ""
         try:

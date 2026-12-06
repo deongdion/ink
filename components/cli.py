@@ -14,6 +14,10 @@
     nbblog search "여행 준비물" --count 10 --analyze 3
     nbblog analyze https://blog.naver.com/deongdion/224506194118
     nbblog analyze --keyword "여행 준비물" --limit 5
+    nbblog keyword "여행 준비물" --verify
+    nbblog neighbors list --all
+    nbblog neighbors posts --rss
+    nbblog neighbors add someone another --dry-run
 
 모든 명령은 표준출력에 JSON 한 덩어리를 낸다 — ``ok`` 가 false 면 ``error`` 가 있다.
 """
@@ -26,7 +30,7 @@ import sys
 from pathlib import Path
 from typing import Any, Mapping
 
-from . import __version__, adpost as adpost_mod, analytics, audit as audit_mod, blocks, categories as categories_mod, jsbridge, keywords as keywords_mod, preview, publish, research, session
+from . import __version__, adpost as adpost_mod, analytics, audit as audit_mod, blocks, categories as categories_mod, jsbridge, keywords as keywords_mod, neighbors as neighbors_mod, preview, publish, research, session
 from .fill import document_from_template, fill as fill_document
 from .adpost import AdPostClient, AdPostError
 from .analytics import CAError, CAClient, blog_stats
@@ -577,7 +581,7 @@ def cmd_audit(args: argparse.Namespace) -> int:
 
 
 def cmd_keyword(args: argparse.Namespace) -> int:
-    """씨앗 키워드를 네이버·구글 자동완성으로 확장."""
+    """씨앗 키워드를 넓히고, ``--verify`` 면 문서 수·상위 글 품질로 검증한다."""
     extra: list[str] = []
     for word in args.with_word or []:
         extra.extend(part for part in str(word).split(",") if part)
@@ -587,7 +591,116 @@ def cmd_keyword(args: argparse.Namespace) -> int:
         return fail(str(error), 1)
     except ValueError as error:
         return fail(str(error), 2)
-    payload = {**result, "text": keywords_mod.summary_lines(result)}
+    payload: dict[str, Any] = {**result, "text": keywords_mod.summary_lines(result)}
+    if getattr(args, "verify", False):
+        verified: list[dict[str, Any]] = []
+        failures: list[dict[str, Any]] = []
+        for seed in result["seeds"]:
+            try:
+                verified.append(
+                    keywords_mod.verify_keyword(seed, limit=args.verify_limit, mode=args.mode)
+                )
+            except (research.SearchError, keywords_mod.NetError, ValueError) as error:
+                failures.append({"keyword": seed, "error": str(error)})
+        payload["verified"] = verified
+        if failures:
+            payload["verifyErrors"] = failures
+        lines = list(payload["text"])
+        for item in verified:
+            lines.append("")
+            lines.extend(keywords_mod.verify_summary_lines(item))
+        for item in failures:
+            lines.append(f"- 검증 실패 {item['keyword']}: {item['error']}")
+        payload["text"] = lines
+        payload["ok"] = bool(verified) or not failures
+        if args.out:
+            write_json(payload, args.out)
+        return emit(payload, 0 if payload["ok"] else 1)
+    if args.out:
+        write_json(payload, args.out)
+    return emit(payload)
+
+
+def cmd_neighbors(args: argparse.Namespace) -> int:
+    """서로이웃 — 내 이웃·받은 신청·이웃 새 글, 그리고 신청·수락·거절."""
+    action = args.neighbors_action
+    common: dict[str, Any] = {"storage_state": args.storage_state, "cookie": args.cookie}
+    try:
+        if action == "list":
+            if args.all:
+                data = neighbors_mod.fetch_all_buddies(
+                    count=args.count, group_id=args.group_id, search=args.search or "", **common
+                )
+            else:
+                data = neighbors_mod.fetch_buddies(
+                    page=args.page,
+                    count=args.count,
+                    group_id=args.group_id,
+                    search=args.search or "",
+                    **common,
+                )
+            payload: dict[str, Any] = {"ok": True, "kind": "list", **data}
+        elif action == "groups":
+            payload = {"ok": True, "kind": "groups", **neighbors_mod.fetch_groups(**common)}
+        elif action == "requests":
+            payload = {"ok": True, "kind": "requests", **neighbors_mod.fetch_pending_requests(args.blog_id, **common)}
+            try:
+                payload["invites"] = neighbors_mod.fetch_invite_count(**common)
+            except neighbors_mod.NeighborError:
+                payload["invites"] = None
+        elif action == "posts":
+            blogs = [item for item in (args.blogs or "").split(",") if item.strip()]
+            if args.rss or blogs:
+                if not blogs:
+                    buddies = neighbors_mod.fetch_all_buddies(count=100, **common)["buddies"]
+                    blogs = [buddy["blogId"] for buddy in buddies[: max(1, args.max_neighbors)]]
+                data = neighbors_mod.collect_rss_posts(blogs, per_blog=args.per_blog)
+            else:
+                data = neighbors_mod.fetch_posts(page=args.page, group_id=args.group_id, **common)
+            payload = {"ok": True, "kind": "posts", **data}
+        elif action in ("add", "accept"):
+            worker = neighbors_mod.send_requests if action == "add" else neighbors_mod.accept_requests
+            data = worker(
+                args.targets,
+                limit=args.limit,
+                dry_run=args.dry_run,
+                delay=args.delay,
+                state=args.state,
+                **common,
+            )
+            payload = {**data, "text": neighbors_mod.summary_lines(data)}
+            if args.out:
+                write_json(payload, args.out)
+            return emit(payload, 0 if payload.get("ok") else 1)
+        elif action == "reject":
+            if args.dry_run:
+                data = neighbors_mod.reject_requests(
+                    args.targets, session=None, dry_run=True, blog_id=args.blog_id, state=args.state
+                )
+            else:
+                from .browser import BrowserSession
+
+                with BrowserSession(
+                    storage_state=args.storage_state,
+                    cookies=session.parse_cookie_header(args.cookie) if args.cookie else None,
+                    headless=not args.headed,
+                ) as browser:
+                    data = neighbors_mod.reject_requests(
+                        args.targets,
+                        session=browser,
+                        blog_id=args.blog_id,
+                        delay=args.delay,
+                        state=args.state,
+                    )
+            payload = {**data, "text": neighbors_mod.summary_lines(data)}
+            if args.out:
+                write_json(payload, args.out)
+            return emit(payload, 0 if payload.get("ok") else 1)
+        else:
+            return fail("알 수 없는 neighbors 동작")
+    except neighbors_mod.NeighborError as error:
+        return fail(str(error), 1, status=error.status)
+    payload["text"] = neighbors_mod.summary_lines(payload)
     if args.out:
         write_json(payload, args.out)
     return emit(payload)
@@ -896,13 +1009,66 @@ def build_parser() -> argparse.ArgumentParser:
     audit_parser.add_argument("--out")
     audit_parser.set_defaults(func=cmd_audit)
 
-    keyword_parser = sub.add_parser("keyword", help="키워드 확장 — 네이버·구글 자동완성")
+    keyword_parser = sub.add_parser("keyword", help="키워드 확장 — 네이버·구글 자동완성 (--verify 로 검증)")
     keyword_parser.add_argument("seeds", nargs="+", help="씨앗 키워드 (여러 개 가능)")
     keyword_parser.add_argument("--with-word", dest="with_word", action="append",
                                 help="꼬리말 묶음 (예: '방법,후기,조건,가격')")
     keyword_parser.add_argument("--limit", type=int, default=40)
+    keyword_parser.add_argument("--verify", action="store_true",
+                                help="문서 수·상위 글 품질·(키가 있으면) 검색량으로 황금키워드 점수·등급")
+    keyword_parser.add_argument("--verify-limit", dest="verify_limit", type=int, default=5,
+                                help="검증할 상위 글 수(기본 5)")
+    keyword_parser.add_argument("--mode", choices=("auto", "section", "naver"), default="auto")
     keyword_parser.add_argument("--out")
     keyword_parser.set_defaults(func=cmd_keyword)
+
+    neighbors_parser = sub.add_parser("neighbors", help="서로이웃 — 목록·신청·이웃 새 글")
+    neighbors_sub = neighbors_parser.add_subparsers(dest="neighbors_action", required=True)
+
+    def session_args(sub: argparse.ArgumentParser) -> None:
+        sub.add_argument("--storage-state", help="storage_state.json")
+        sub.add_argument("--cookie", help="NID_AUT=...; NID_SES=...")
+        sub.add_argument("--out")
+
+    list_parser = neighbors_sub.add_parser("list", help="내 이웃·서로이웃 목록")
+    list_parser.add_argument("--page", type=int, default=1)
+    list_parser.add_argument("--count", type=int, default=100)
+    list_parser.add_argument("--group-id", dest="group_id", type=int, default=-1)
+    list_parser.add_argument("--search", help="별명·블로그 이름으로 찾기")
+    list_parser.add_argument("--all", action="store_true", help="페이지를 끝까지 넘겨 모두")
+    session_args(list_parser)
+    list_parser.set_defaults(func=cmd_neighbors)
+
+    groups_parser = neighbors_sub.add_parser("groups", help="이웃 그룹")
+    session_args(groups_parser)
+    groups_parser.set_defaults(func=cmd_neighbors)
+
+    requests_parser = neighbors_sub.add_parser("requests", help="받은 서로이웃 신청(수락 대기)")
+    requests_parser.add_argument("--blog-id", dest="blog_id", required=True, help="내(관리 화면) 블로그 아이디")
+    session_args(requests_parser)
+    requests_parser.set_defaults(func=cmd_neighbors)
+
+    posts_parser = neighbors_sub.add_parser("posts", help="이웃 새 글")
+    posts_parser.add_argument("--page", type=int, default=1)
+    posts_parser.add_argument("--group-id", dest="group_id", type=int, default=0)
+    posts_parser.add_argument("--rss", action="store_true", help="이웃 블로그 RSS 로 모으기(로그인 없이도 됨)")
+    posts_parser.add_argument("--blogs", help="RSS 로 읽을 블로그 아이디(쉼표)")
+    posts_parser.add_argument("--per-blog", dest="per_blog", type=int, default=3)
+    posts_parser.add_argument("--max-neighbors", dest="max_neighbors", type=int, default=30)
+    session_args(posts_parser)
+    posts_parser.set_defaults(func=cmd_neighbors)
+
+    for name, verb in (("add", "서로이웃 신청 보내기"), ("accept", "받은 신청 수락"), ("reject", "받은 신청 거절")):
+        action_parser = neighbors_sub.add_parser(name, help=verb)
+        action_parser.add_argument("targets", nargs="+", help="블로그 아이디 또는 주소")
+        action_parser.add_argument("--dry-run", dest="dry_run", action="store_true", help="아무것도 보내지 않고 계획만")
+        action_parser.add_argument("--limit", type=int, default=None, help=f"오늘 처리 한도(기본 {neighbors_mod.DEFAULT_DAILY_LIMIT}건)")
+        action_parser.add_argument("--delay", type=float, default=neighbors_mod.DEFAULT_DELAY, help="건사이 대기 초")
+        action_parser.add_argument("--state", help="활동 기록 파일(기본 ~/.components/neighboractivity.json)")
+        action_parser.add_argument("--blog-id", dest="blog_id", help="관리 화면 주소를 만들 내 블로그 아이디(reject 에 필요)")
+        action_parser.add_argument("--headed", action="store_true", help="(reject) 화면 있는 브라우저")
+        session_args(action_parser)
+        action_parser.set_defaults(func=cmd_neighbors)
 
     example_parser = sub.add_parser("example", help="예시 콘텐츠·테마·템플릿 쓰기")
     example_parser.add_argument("--out", default="nbexample")

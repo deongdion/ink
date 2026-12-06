@@ -32,6 +32,17 @@ from .blocks import (
 )
 from .categories import CategoryError, fetch_categories
 from .fill import FillResult, Layout, apply_content, document_from_template, fill, with_represent_image
+from .keywords import verify_keyword
+from .neighbors import (
+    NeighborError,
+    accept_requests,
+    collect_rss_posts,
+    fetch_all_buddies,
+    fetch_buddies,
+    fetch_pending_requests,
+    fetch_posts,
+    send_requests,
+)
 from .publishform import Upload, to_publish_document
 from .research import PostError, SearchError, analyze_post, analyze_search, search_blogs
 from .registry import BlockContext, BlockRegistry, RegistryError, default_registry
@@ -54,6 +65,7 @@ __all__ = [
     "HEAD_TEXT",
     "Layout",
     "NOTE_MARKS",
+    "NeighborError",
     "PostError",
     "RegistryError",
     "SearchError",
@@ -65,23 +77,31 @@ __all__ = [
     "Theme",
     "ThemeError",
     "Upload",
+    "accept_requests",
     "analyze_post",
     "analyze_search",
     "apply_content",
+    "collect_rss_posts",
     "create_block",
     "default_registry",
     "document_from_template",
+    "fetch_all_buddies",
+    "fetch_buddies",
     "fetch_categories",
+    "fetch_pending_requests",
+    "fetch_posts",
     "fill",
     "list_templates",
     "load_theme",
     "parse_slot",
     "save_template",
     "search_blogs",
+    "send_requests",
     "split_align",
     "sticker_url",
     "templates_dir",
     "to_publish_document",
+    "verify_keyword",
     "with_represent_image",
     "__version__",
 ]

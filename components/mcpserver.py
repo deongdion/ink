@@ -16,7 +16,7 @@ try:  # 선택 의존성
 except ImportError:  # pragma: no cover - mcp 미설치
     FastMCP = None  # type: ignore[assignment,misc]
 
-from . import __version__, categories as categories_mod, jsbridge, preview, publish, publishform, research
+from . import __version__, categories as categories_mod, jsbridge, keywords as keywords_mod, neighbors as neighbors_mod, preview, publish, publishform, research
 from .fill import document_from_template, fill as fill_document
 from .adpost import AdPostClient, AdPostError, summary_lines as adpost_lines
 from .analytics import CAError, CAClient, blog_stats, summary_lines as stats_lines
@@ -282,6 +282,103 @@ if FastMCP is not None:
         except categories_mod.CategoryError as error:
             return {"ok": False, "error": str(error), "status": error.status}
         return {"ok": True, **data, "text": categories_mod.summary_lines(data)}
+
+    @mcp.tool()
+    def get_neighbors(
+        page: int = 1,
+        count: int = 100,
+        search: str = "",
+        all_pages: bool = False,
+        storage_state: str = "",
+    ) -> dict[str, Any]:
+        """내 이웃·서로이웃 목록 — 아이디·별명·블로그·관계·그룹.
+
+        네이버 로그인 세션(storage_state)이 필요하다. all_pages 면 끝까지 넘긴다.
+        """
+        try:
+            if all_pages:
+                data = neighbors_mod.fetch_all_buddies(
+                    count=count, search=search, storage_state=storage_state or None
+                )
+            else:
+                data = neighbors_mod.fetch_buddies(
+                    page=page, count=count, search=search, storage_state=storage_state or None
+                )
+        except neighbors_mod.NeighborError as error:
+            return {"ok": False, "error": str(error), "status": error.status}
+        result = {"ok": True, "kind": "list", **data}
+        return {**result, "text": neighbors_mod.summary_lines(result)}
+
+    @mcp.tool()
+    def get_neighbor_posts(
+        page: int = 1,
+        group_id: int = 0,
+        storage_state: str = "",
+        blogs: str = "",
+        per_blog: int = 3,
+    ) -> dict[str, Any]:
+        """이웃 새 글 — 제목·주소·작성자·날짜.
+
+        blogs(쉼표 구분)를 주면 RSS 로 읽는다(로그인 없이도 됨).
+        """
+        try:
+            if blogs.strip():
+                data = neighbors_mod.collect_rss_posts(
+                    [item for item in blogs.split(",") if item.strip()], per_blog=per_blog
+                )
+            else:
+                data = neighbors_mod.fetch_posts(
+                    page=page, group_id=group_id, storage_state=storage_state or None
+                )
+        except neighbors_mod.NeighborError as error:
+            return {"ok": False, "error": str(error), "status": error.status}
+        result = {"ok": True, "kind": "posts", **data}
+        return {**result, "text": neighbors_mod.summary_lines(result)}
+
+    @mcp.tool()
+    def get_neighbor_requests(blog_id: str, storage_state: str = "") -> dict[str, Any]:
+        """받은 서로이웃 신청(수락 대기) 목록 — 관리 화면에서 읽는다."""
+        try:
+            data = neighbors_mod.fetch_pending_requests(blog_id, storage_state=storage_state or None)
+        except neighbors_mod.NeighborError as error:
+            return {"ok": False, "error": str(error), "status": error.status}
+        result = {"ok": True, "kind": "requests", **data}
+        return {**result, "text": neighbors_mod.summary_lines(result)}
+
+    @mcp.tool()
+    def add_neighbors(
+        blog_ids: str,
+        storage_state: str = "",
+        dry_run: bool = True,
+        limit: int = 0,
+    ) -> dict[str, Any]:
+        """서로이웃 신청 보내기 — 기본은 dry-run(계획만).
+
+        하루 한도·중복·건사이 대기를 지킨다. 실제로 보내려면 dry_run=false.
+        """
+        targets = [item.strip() for item in blog_ids.split(",") if item.strip()]
+        try:
+            data = neighbors_mod.send_requests(
+                targets,
+                storage_state=storage_state or None,
+                dry_run=dry_run,
+                limit=limit or None,
+            )
+        except neighbors_mod.NeighborError as error:
+            return {"ok": False, "error": str(error), "status": error.status}
+        return {**data, "text": neighbors_mod.summary_lines(data)}
+
+    @mcp.tool()
+    def verify_keyword_tool(keyword: str, limit: int = 5, mode: str = "auto") -> dict[str, Any]:
+        """키워드 검증 — 문서 수·상위 글 품질·(키가 있으면) 검색량 → 점수·등급·이유.
+
+        네이버 검색광고 API 키(환경변수)가 없어도 동작한다.
+        """
+        try:
+            result = keywords_mod.verify_keyword(keyword, limit=limit, mode=mode)
+        except (research.SearchError, keywords_mod.NetError, ValueError) as error:
+            return {"ok": False, "error": str(error)}
+        return {**result, "text": keywords_mod.verify_summary_lines(result)}
 
     @mcp.tool()
     def search_blogs(
