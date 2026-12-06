@@ -14,6 +14,7 @@
                                                    └→ 브릿지(browser_evaluate, 보조)
 성과: 크리에이터 어드바이저(stats) · 애드포스트(adpost)
 탐색: 카테고리(categories) · 블로그 검색·글 분석(search / analyze)
+점검: 발행 전 품질 진단(audit) · 키워드 확장(keyword)
 ```
 
 ---
@@ -82,6 +83,8 @@ nbblog bridge-js --document my-post/doc.json --out my-post/bridge
 | `categories --blog-id ID` | 블로그 카테고리(부모·글 수·트리) |
 | `search "검색어" [--count N] [--analyze N]` | 블로그 글 검색(필요하면 상위 글 분석까지) |
 | `analyze URL…` / `analyze --keyword "검색어" --limit N` | 글 구조·디자인·템플릿 슬롯 분석 |
+| `audit --content 글.yaml [--keyword "검색어"]` | 발행 전 품질·SEO 자가진단(로컬, 실패 시 exit 3) |
+| `keyword "씨앗" [--with-word "방법,후기"]` | 네이버·구글 자동완성으로 키워드 확장 |
 | `session import/info/check` | 로그인 세션(쿠키) 관리 |
 | `login --headed` | 브라우저로 로그인하고 세션 저장 |
 | `theme list/show/export` | 테마 프리셋 보기·내보내기 |
@@ -489,6 +492,12 @@ nbblog search "겨울 일본 여행 준비물" --count 10
 nbblog search "겨울 일본 여행 준비물" --count 5 --analyze 2
 nbblog analyze https://blog.naver.com/deongdion/224506194118
 nbblog analyze --keyword "겨울 일본 여행 준비물" --limit 3
+
+# 발행 전 자가진단 — 얇은 글·문단 길이·키워드 배치·소제목·낚시성 제목을 잡는다
+nbblog audit --content posts/02.yaml --keyword "겨울 일본 여행 준비물"
+
+# 키워드 확장 — 실제 검색창이 제안하는 말만 모아 후보를 만든다
+nbblog keyword "겨울 일본 여행 준비물" --with-word "체크리스트,리스트,추천" 
 ```
 
 **검색**은 `section.blog.naver.com/ajax/SearchList.naver` 를 쓴다(제목·주소·블로그·

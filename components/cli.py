@@ -26,7 +26,7 @@ import sys
 from pathlib import Path
 from typing import Any, Mapping
 
-from . import __version__, adpost as adpost_mod, analytics, blocks, categories as categories_mod, jsbridge, preview, publish, research, session
+from . import __version__, adpost as adpost_mod, analytics, audit as audit_mod, blocks, categories as categories_mod, jsbridge, keywords as keywords_mod, preview, publish, research, session
 from .fill import document_from_template, fill as fill_document
 from .adpost import AdPostClient, AdPostError
 from .analytics import CAError, CAClient, blog_stats
@@ -557,6 +557,42 @@ def cmd_analyze(args: argparse.Namespace) -> int:
     return emit(report, 0 if report.get("ok") else 1)
 
 
+def cmd_audit(args: argparse.Namespace) -> int:
+    """발행 전 글 품질·SEO 진단 — 네트워크 없이 로컬 판정."""
+    content = read_data(args.content)
+    document = read_data(args.document)
+    if not content and not document:
+        return fail("--content 또는 --document 가 필요합니다.", 2)
+    if content and isinstance(content, dict):
+        meta = content.get("content") if isinstance(content.get("content"), dict) else content
+        title = args.title or meta.get("title")
+        if title:
+            meta = {**meta, "title": title}
+        content = meta
+    result = audit_mod.audit(content, document, keyword=args.keyword or "")
+    payload = {"ok": result["ok"], **result, "text": audit_mod.summary_lines(result)}
+    if args.out:
+        write_json(payload, args.out)
+    return emit(payload, code=0 if result["ok"] else 3)
+
+
+def cmd_keyword(args: argparse.Namespace) -> int:
+    """씨앗 키워드를 네이버·구글 자동완성으로 확장."""
+    extra: list[str] = []
+    for word in args.with_word or []:
+        extra.extend(part for part in str(word).split(",") if part)
+    try:
+        result = keywords_mod.expand(args.seeds, extra_words=extra, limit=args.limit)
+    except keywords_mod.NetError as error:
+        return fail(str(error), 1)
+    except ValueError as error:
+        return fail(str(error), 2)
+    payload = {**result, "text": keywords_mod.summary_lines(result)}
+    if args.out:
+        write_json(payload, args.out)
+    return emit(payload)
+
+
 def cmd_example(args: argparse.Namespace) -> int:
     """예시 콘텐츠·테마·템플릿·커스텀 블럭 정의를 한 폴더에 쓴다."""
     import yaml
@@ -850,6 +886,23 @@ def build_parser() -> argparse.ArgumentParser:
     analyze_parser.add_argument("--text", action="store_true", help="본문 전문도 함께")
     analyze_parser.add_argument("--out")
     analyze_parser.set_defaults(func=cmd_analyze)
+
+    audit_parser = sub.add_parser("audit", help="발행 전 글 품질·SEO 진단 (로컬)")
+    audit_parser.add_argument("--content", help="콘텐츠 YAML/JSON (제목·본문·표)")
+    audit_parser.add_argument("--document", help="fill 로 만든 doc.json")
+    audit_parser.add_argument("--keyword", help="목표 키워드 — 제목·첫 문단·스터핑 검사")
+    audit_parser.add_argument("--title", help="콘텐츠 제목 덮어쓰기")
+    audit_parser.add_argument("--json", action="store_true", help="(기본이 JSON) 사람용 요약만 보기")
+    audit_parser.add_argument("--out")
+    audit_parser.set_defaults(func=cmd_audit)
+
+    keyword_parser = sub.add_parser("keyword", help="키워드 확장 — 네이버·구글 자동완성")
+    keyword_parser.add_argument("seeds", nargs="+", help="씨앗 키워드 (여러 개 가능)")
+    keyword_parser.add_argument("--with-word", dest="with_word", action="append",
+                                help="꼬리말 묶음 (예: '방법,후기,조건,가격')")
+    keyword_parser.add_argument("--limit", type=int, default=40)
+    keyword_parser.add_argument("--out")
+    keyword_parser.set_defaults(func=cmd_keyword)
 
     example_parser = sub.add_parser("example", help="예시 콘텐츠·테마·템플릿 쓰기")
     example_parser.add_argument("--out", default="nbexample")
