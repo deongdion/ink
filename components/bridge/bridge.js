@@ -16,7 +16,7 @@
  */
 (function () {
   'use strict';
-  var VERSION = '0.3.0';
+  var VERSION = '0.3.4';
 
   function ctx() {
     var frame = document.querySelector('iframe[name="mainFrame"]');
@@ -561,25 +561,67 @@
         .replace(/\s+/g, '')
         .toLowerCase();
     };
-    var tagInput = function () { return fd.querySelector("input[placeholder*='태그 입력']"); };
+    // 태그 입력칸 — 셀렉터 하나에만 기대면 편집기가 조금 바뀌어도 조용히 빗나간다.
+    // (2026-12-10 실측: 편집기는 placeholder 가 '태그 입력 (최대 30개)'이고, 숨은 보조 입력
+    //  fake-input 이 앞에 있어 aria-hidden 을 걸러야 진짜 칸을 잡는다)
+    // placeholder·id·class 순으로 넓게 찾고, 숨은 보조 입력은 건너뛴다.
+    var TAG_SELECTORS = [
+      "input[placeholder*='태그 입력']",
+      "input#tag-input",
+      "input[placeholder*='태그']",
+      "[class*='tag_area'] input[type='text']",
+      "[class*='tag_textarea'] input[type='text']",
+      "input[role='combobox'][aria-owns*='autocomplete']"
+    ];
+    var tagInput = function () {
+      var found = [];
+      for (var i = 0; i < TAG_SELECTORS.length; i += 1) {
+        var list = [].slice.call(fd.querySelectorAll(TAG_SELECTORS[i]));
+        for (var j = 0; j < list.length; j += 1) {
+          var el = list[j];
+          if (el.getAttribute('aria-hidden') === 'true') continue;
+          if (el.readOnly || el.disabled) continue;
+          if (found.indexOf(el) < 0) found.push(el);
+        }
+        if (found.length) break;
+      }
+      var shown = found.filter(visible);
+      return shown[0] || found[0] || null;
+    };
+    var tagBox = function (input) {
+      return (input && input.closest("[class*='tag_textarea'], [class*='tag_area']")) || fd;
+    };
+    var chipList = function () {
+      var box = tagBox(tagInput());
+      var out = [];
+      [].slice.call(box.querySelectorAll("[class*='tag__'][aria-label], [id^='tag-item-']")).forEach(function (el) {
+        if (out.indexOf(el) < 0) out.push(el);
+      });
+      return out;
+    };
+    // 칩 이름 — 편집기는 태그의 띄어쓰기를 지우고 넣는다("가을 여행" → "가을여행").
+    // 그래서 비교는 양쪽 다 공백·기호를 걷어낸 loose 로 한다.
+    var chipKey = function (el) {
+      var label = el.getAttribute('aria-label');
+      if (!label && el.id && el.id.indexOf('tag-item-') === 0) label = el.id.slice('tag-item-'.length);
+      return loose(label);
+    };
+    var chipCount = function (tag) {
+      var want = loose(tag);
+      return chipList().filter(function (el) { return chipKey(el) === want; }).length;
+    };
     var setInput = function (input, value) {
       Object.getOwnPropertyDescriptor(fw.HTMLInputElement.prototype, 'value').set.call(input, value);
       input.dispatchEvent(new fw.Event('input', { bubbles: true }));
     };
-    var chipCount = function (tag) {
-      var want = loose(tag);
-      var box = (tagInput() && tagInput().closest("[class*='tag_textarea'], [class*='tag_area']")) || fd;
-      var chips = [].slice.call(box.querySelectorAll("[class*='tag__'][aria-label]"));
-      if (chips.length > 0 || box !== fd) {
-        return chips.filter(function (chip) { return loose(chip.getAttribute('aria-label')) === want; }).length;
-      }
-      var n = 0;
-      [].slice.call(fd.querySelectorAll('span, em, strong, a, button')).forEach(function (el) {
-        if (el.children.length > 1 || !visible(el)) return;
-        if (el.closest("[contenteditable='true'], [role='listbox'], [id*='autocomplete']")) return;
-        if (loose(el.textContent) === '#' + want) n += 1;
+    var pressKey = function (input, key, keyCode) {
+      ['keydown', 'keypress', 'keyup'].forEach(function (type) {
+        if (key === 'Backspace' && type === 'keypress') return;
+        input.dispatchEvent(new fw.KeyboardEvent(type, {
+          key: key, code: key, keyCode: keyCode, which: keyCode,
+          charCode: type === 'keypress' ? keyCode : 0, bubbles: true, cancelable: true
+        }));
       });
-      return n;
     };
     var selects = function () { return [].slice.call(fd.querySelectorAll('select')).filter(visible); };
     var dateInput = function () { return fd.querySelector("input[class*='input_date']"); };
@@ -642,21 +684,36 @@
           return same;
         };
         var no = String(plan.categoryNo || '');
-        var byNo = no ? rows.filter(function (row) {
-          return row.attrs.some(function (a) { return a.slice(a.indexOf('=') + 1) === no; });
-        }) : [];
+        // 메뉴의 li 는 하위 카테고리를 품고 있어 상위 li 의 속성에도 하위 번호가 들어 있다.
+        // 번호로 찾을 때는 다른 후보를 품지 않는 가장 안쪽 li 만 후보로 남긴다.
+        var deepest = function (list) {
+          return list.filter(function (row) {
+            return !list.some(function (other) { return other !== row && row.li.contains(other.li); });
+          });
+        };
+        var byNo = no ? deepest(rows.filter(function (row) {
+          return row.attrs.some(function (a) {
+            var value = a.slice(a.indexOf('=') + 1);
+            return value === no || value.indexOf(no + '_') === 0 || value.indexOf(no + '-') === 0;
+          });
+        })) : [];
         var exact = narrow(rows.filter(function (row) { return row.name === plan.category; }), false);
         var looseHits = narrow(rows.filter(function (row) { return row.key === loose(plan.category); }), true);
         var how = byNo.length === 1 ? 'no' : exact.length === 1 ? 'exact' : 'loose';
         var hits = how === 'no' ? byNo : how === 'exact' ? exact : looseHits;
         if (hits.length !== 1) {
           var label = (plan.categoryParent ? plan.categoryParent + ' › ' : '') + plan.category;
+          var describe = function (row) {
+            return (row.parent ? row.parent + ' > ' : '') + row.name
+              + '[' + row.attrs.filter(function (a) { return /^(value|data-value|data-category|id)=/.test(a); })
+                .slice(0, 3).join(',') + ']';
+          };
           return {
             categoryRows: rows.map(function (row) { return row.parent ? row.parent + ' › ' + row.name : row.name; }),
             categorySample: ((rows[0] && rows[0].attrs) || []).join(' ').slice(0, 300),
             error: hits.length === 0
-              ? '카테고리 "' + label + '" 를 예약 창에서 못 찾았어요 — 발행하지 않았어요'
-              : '카테고리 "' + label + '" 가 ' + hits.length + '개라 어느 것인지 모르겠어요 — 발행하지 않았어요'
+              ? '카테고리 "' + label + '" 를 예약 창에서 못 찾았어요 — 발행하지 않았어요 (행 ' + rows.length + '개: ' + rows.slice(0, 8).map(describe).join(' | ') + ')'
+              : '카테고리 "' + label + '" 가 ' + hits.length + '개라 어느 것인지 모르겠어요 — 발행하지 않았어요 (' + hits.map(describe).join(' | ') + ')'
           };
         }
         if (how === 'no' && hits[0].key !== loose(plan.category) && hits[0].key.indexOf(loose(plan.category)) < 0) {
@@ -679,25 +736,93 @@
         return { done: done, shown: shown };
       }
 
+      case 'tagReady?':
+        return { done: Boolean(tagInput()), chips: chipList().length };
+
+      // 태그 영역이 접혀 있을 수도 있다 — 발행 팝업 안의 '태그' 제목만 눌러 편다(편집기 본문은 건드리지 않는다).
+      case 'tagOpen': {
+        if (tagInput()) return { done: true };
+        var pops = [].slice.call(fd.querySelectorAll("[class*='layer_publish'], [class*='layer_popup'], [class*='publish_btn_area']"));
+        var cand = null;
+        for (var p = 0; p < pops.length && !cand; p += 1) {
+          var nodes = [].slice.call(pops[p].querySelectorAll('button, [role="button"], strong, a, span'));
+          for (var n2 = 0; n2 < nodes.length; n2 += 1) {
+            if (!visible(nodes[n2])) continue;
+            var t2 = norm(nodes[n2].textContent);
+            var label2 = nodes[n2].getAttribute('aria-label') || '';
+            if ((t2 === '태그 편집' || t2 === '태그') || /태그 편집/.test(label2)) { cand = nodes[n2]; break; }
+          }
+        }
+        if (!cand) return { done: false, clicked: null };
+        (cand.closest('button, [role="button"]') || cand).click();
+        return { done: false, clicked: norm(cand.textContent) };
+      }
+
+      case 'tagCount?': {
+        var countInput = tagInput();
+        return { done: chipList().length === 0, chips: chipList().length,
+                 value: countInput ? countInput.value : null };
+      }
+
+      // 지금 달린 칩 전부 — 계획에 없는 칩(초안·이전 설정에서 따른 것)을 가려낸다.
+      case 'tagList': {
+        var planKeys = (plan.tags || []).map(function (t) {
+          return loose(String(t).replace(/#/g, '').trim());
+        });
+        var all = chipList();
+        var labelOf = function (el) { return el.getAttribute('aria-label') || String(el.id || '').replace('tag-item-', ''); };
+        var have = all.map(chipKey);
+        return {
+          count: all.length,
+          labels: all.map(labelOf),
+          missing: (plan.tags || []).filter(function (t, i) { return have.indexOf(planKeys[i]) < 0; }),
+          extra: all.filter(function (el) { return planKeys.indexOf(chipKey(el)) < 0; }).map(labelOf)
+        };
+      }
+
+      // 초안·이전 설정에서 따라온 칩은 이 글의 태그가 아니다 — 계획한 태그만 남기려고 하나씩 지운다.
+      // 지우는 방법은 Backspace(2026-12-10 실측). DOM 반영이 비동기라 한 번에 하나씩 부른다.
+      case 'tagReset': {
+        var resetInput = tagInput();
+        if (!resetInput) return { error: '태그 입력칸이 없어요', noInput: true };
+        if (!chipList().length) return { done: true, chips: 0 };
+        resetInput.focus();
+        if (norm(resetInput.value)) setInput(resetInput, '');
+        pressKey(resetInput, 'Backspace', 8);
+        return { ok: true, chips: chipList().length };
+      }
+
       case 'tag': {
         var input = tagInput();
-        if (!input) return { error: '태그 입력칸이 없어요', noInput: true };
+        if (!input) return { error: '태그 입력칸이 없어요 — 태그를 못 넣었어요', noInput: true };
+        if (chipCount(arg) > 0) return { ok: true, already: true, before: chipCount(arg) };
         var before = chipCount(arg);
         input.focus();
         setInput(input, arg);
-        ['keydown', 'keypress', 'keyup'].forEach(function (type) {
-          input.dispatchEvent(new fw.KeyboardEvent(type, {
-            key: 'Enter', code: 'Enter', keyCode: 13, which: 13,
-            charCode: type === 'keypress' ? 13 : 0, bubbles: true, cancelable: true
-          }));
-        });
-        return { ok: true, before: before };
+        pressKey(input, 'Enter', 13);
+        return { ok: true, before: before, typed: input.value, chips: chipList().length };
+      }
+      // 확정이 안 됐을 때 한 번 더 — 자동완성이 첫 Enter 를 삼키거나 입력칸을 비워 버린다.
+      case 'tagRetry': {
+        var retryInput = tagInput();
+        if (!retryInput) return { error: '태그 입력칸이 없어요', noInput: true };
+        retryInput.focus();
+        if (!norm(retryInput.value) && arg) setInput(retryInput, arg);
+        pressKey(retryInput, 'Enter', 13);
+        return { ok: true, value: retryInput.value };
       }
       case 'tag?': {
         var field = tagInput();
         var chips = chipCount(arg.tag);
         var cleared = Boolean(field) && !norm(field.value);
-        return { done: chips > arg.before || cleared, by: chips > arg.before ? 'chip' : cleared ? 'cleared' : '' };
+        // 예전에는 입력칸이 비기만 해도 성공으로 쳤다(cleared) — 확정되지 않은 실패가 숨었다.
+        // 이제 칩이 실제로 늘었을 때만 성공이다.
+        return {
+          done: chips > (arg.before || 0),
+          chips: chips,
+          cleared: cleared && chips === 0,
+          value: field ? field.value : null
+        };
       }
       case 'tagClear': {
         var f = tagInput();
@@ -834,6 +959,7 @@
     var timeout = o.timeoutMs || 15000;
     var steps = [];
     var tagsMissed = 0;
+    var tagDetail = null;
     async function act(step, arg) {
       var r = await editorDialogStep(step, plan, arg == null ? null : arg);
       if (r && r.error) throw new Error(r.error);
@@ -868,20 +994,85 @@
       steps.push('visibility');
     }
     if (plan.tags && plan.tags.length) {
-      for (var i = 0; i < plan.tags.length; i += 1) {
-        var tag = String(plan.tags[i]).replace(/#/g, '').trim();
-        if (!tag) continue;
+      var clean = [];
+      for (var q = 0; q < plan.tags.length; q += 1) {
+        var name = String(plan.tags[q]).replace(/#/g, '').trim();
+        if (name) clean.push(name);
+      }
+      // 남겨 둘 정보 — 어느 태그가 들어가고 어느 것이 빠졌는지 결과에 남긴다(12-10 "tagsMissed: 10" 재발 방지).
+      tagDetail = { input: false, staleRemoved: 0, kept: [], added: [], missed: [] };
+      var ready = null;
+      // 팝업이 태그 칸을 늦게 그릴 수 있으니 뜰 때까지 기다린다 — 예전엔 즉시 못 찾으면 전부 건너뛰었다.
+      for (var w = 0; w < 40; w += 1) {
+        ready = await editorDialogStep('tagReady?', plan, null);
+        if (ready && ready.done) break;
+        ready = null;
+        // 3번에 한 번은 태그 영역을 펴 본다(접혀 있는 팝업 대비)
+        if (w % 3 === 2) await editorDialogStep('tagOpen', plan, null);
+        await sleep(200);
+      }
+      tagDetail.input = Boolean(ready);
+      if (ready) {
+        var pre = await editorDialogStep('tagList', plan, null);
+        tagDetail.chipsBefore = pre ? pre.count : 0;
+        if (pre && pre.count && pre.missing && !pre.missing.length && !(pre.extra && pre.extra.length)) {
+          // 계획한 태그가 이미 전부 달려 있고 다른 칩도 없다 — 지울 필요 없이 그대로 둔다.
+          tagDetail.staleRemoved = 0;
+        } else {
+          // 초안·이전 설정에서 따라온 칩은 이 글의 태그가 아니다 — 지우고 계획한 태그만 넣는다.
+          // (칩이 이미 있으면 편집기가 같은 태그를 중복으로 받지 않아 전부 '실패'로 보인다)
+          // 지우기는 1번에 1개씩, 3번 연속 줄지 않으면 그만둔다(지워지지 않는 칩이 있다).
+          var lastCount = tagDetail.chipsBefore || 0;
+          var stall = 0;
+          for (var r = 0; r < 40 && lastCount > 0 && stall < 3; r += 1) {
+            var dropped = await editorDialogStep('tagReset', plan, null);
+            if (!dropped || dropped.error) break;
+            await sleep(140);
+            var now = await editorDialogStep('tagCount?', plan, null);
+            var count = now ? now.chips : 0;
+            if (count >= lastCount) stall += 1; else stall = 0;
+            lastCount = count;
+          }
+          tagDetail.staleRemoved = Math.max(0, (tagDetail.chipsBefore || 0) - lastCount);
+          if (lastCount) tagDetail.staleLeft = lastCount;
+        }
+      } else {
+        tagDetail.missed = clean.slice();
+        tagsMissed = clean.length;
+      }
+      for (var i = 0; ready && i < clean.length; i += 1) {
+        var tag = clean[i];
         var put = await editorDialogStep('tag', plan, tag);
-        if (put && (put.noInput || put.error)) { tagsMissed += plan.tags.length - i; break; }
+        if (put && (put.noInput || put.error)) {
+          tagDetail.missed = tagDetail.missed.concat(clean.slice(i));
+          tagsMissed += clean.length - i;
+          break;
+        }
+        if (put && put.already) { tagDetail.kept.push(tag); continue; }
         var before = put ? put.before : 0;
         var ok = false;
         var startedTag = Date.now();
-        while (Date.now() - startedTag < 2000) {
-          await sleep(120);
+        var retries = 0;
+        while (Date.now() - startedTag < 6000) {
+          await sleep(150);
           var seen = await editorDialogStep('tag?', plan, { tag: tag, before: before });
           if (seen && seen.done) { ok = true; break; }
+          // 자동완성이 Enter 를 삼킬 때가 있다 — 1.2초마다 한 번씩 더 눌러 본다.
+          if (retries < 3 && Date.now() - startedTag > (retries + 1) * 1200) {
+            retries += 1;
+            await editorDialogStep('tagRetry', plan, tag);
+          }
         }
-        if (!ok) { tagsMissed += 1; await editorDialogStep('tagClear', plan, null); }
+        if (ok) { tagDetail.added.push(tag); continue; }
+        tagsMissed += 1;
+        tagDetail.missed.push(tag);
+        await editorDialogStep('tagClear', plan, null);
+      }
+      // 결과 확인 — 계획에 없는 칩이 남아 있으면 그대로 발행되므로 이름을 남긴다.
+      var listed = await editorDialogStep('tagList', plan, null);
+      if (listed) {
+        tagDetail.chips = listed.count;
+        tagDetail.extra = listed.extra;
       }
       steps.push('tags');
     }
@@ -920,9 +1111,13 @@
       await waitFor('time?');
       steps.push('schedule');
     }
+    if (o.dryRun) {
+      // 발행 단추를 누르지 않고 단계만 돌린다 — 실물 확인용(2026-12-10 실측에서 씀).
+      return { ok: true, dryRun: true, steps: steps, tagsMissed: tagsMissed, tagDetail: tagDetail };
+    }
     await act('confirm');
     steps.push('confirm');
-    return { ok: true, steps: steps, tagsMissed: tagsMissed };
+    return { ok: true, steps: steps, tagsMissed: tagsMissed, tagDetail: tagDetail };
   }
 
   window.__NB = {

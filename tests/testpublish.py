@@ -58,7 +58,8 @@ def make_page(records=None, fail_upload=False):
             return {"total": 3, "skipped": 0}
         if "runDialog" in script:
             page.url = "https://blog.naver.com/myblog/223999999999"
-            return {"ok": True, "steps": ["open", "confirm"], "tagsMissed": 1}
+            return {"ok": True, "steps": ["open", "confirm"], "tagsMissed": 1,
+                    "tagDetail": {"input": True, "staleRemoved": 0, "kept": [], "added": [], "missed": ["가"]}}
         if "saveDraft" in script:
             return {"ok": True}
         if "dialogStep" in script:
@@ -134,6 +135,21 @@ def test_run_publish_mode() -> None:
     assert script and '"tags": ["가"]' in script
 
 
+def test_publish_carries_tag_detail_and_warns_about_missed_tags() -> None:
+    """빠진 태그가 있으면 결과(tagDetail)와 경고에 이름이 남아야 다음에 진단할 수 있다."""
+    page = make_page()
+    publisher = NaverBlogPublisher("myblog", page=page)
+    result = publisher.run(
+        document(),
+        PublishPlan(mode="publish", tags=["가"]),
+        images={"a.png": b"\x89PNG"},
+    )
+    assert result.tag_detail["missed"] == ["가"]
+    assert result.tag_detail["input"] is True
+    assert result.to_dict()["tagDetail"]["missed"] == ["가"]
+    assert any("태그 1개를 넣지 못했습니다" in warning and "가" in warning for warning in result.warnings)
+
+
 def test_run_blocks_when_images_missing() -> None:
     publisher = NaverBlogPublisher("myblog", page=make_page())
     with pytest.raises(PublishBlocked):
@@ -179,3 +195,53 @@ def test_no_session_raises_configured(monkeypatch) -> None:
     publisher = NaverBlogPublisher("myblog", storage_state="/nonexistent/state.json")
     with pytest.raises(publish.NotConfigured):
         publisher.start()
+
+
+def test_reconcile_tags_uses_published_post_as_truth() -> None:
+    """팝업의 칩이 아니라 글로 옮겨진 태그가 사실이다(2026-12-10 tagsMissed 10 오판)."""
+    result = publish.PublishResult(ok=True, mode="publish", tags_missed=0,
+                                   published_tags=["루브르 박물관 입장료", "파리뮤지엄패스 가격"])
+    plan = PublishPlan(mode="publish", tags=["루브르 박물관 입장료", "파리 뮤지엄패스 가격",
+                                             "오르세 미술관 입장료"])
+    publish.reconcile_tags(result, plan)
+    assert result.tags_missed == 1
+    assert any("오르세 미술관 입장료" in warning for warning in result.warnings)
+
+
+def test_reconcile_tags_flags_post_without_tags() -> None:
+    result = publish.PublishResult(ok=True, mode="publish", published_tags=[])
+    publish.reconcile_tags(result, PublishPlan(mode="publish", tags=["가", "나"]))
+    assert result.tags_missed == 2
+    assert any("붙지 않은 태그 2개" in warning for warning in result.warnings)
+
+
+def test_reconcile_tags_reports_tags_that_were_not_planned() -> None:
+    result = publish.PublishResult(ok=True, mode="publish", published_tags=["가", "지난태그"])
+    publish.reconcile_tags(result, PublishPlan(mode="publish", tags=["가"]))
+    assert result.tags_missed == 0
+    assert any("지난태그" in warning for warning in result.warnings)
+
+
+def test_published_tags_read_from_rss_not_the_post_html() -> None:
+    """글 HTML 의 tagNames 는 태그가 있어도 비어 있었다(2026-12-10 실측) — RSS 를 읽는다."""
+    publisher = NaverBlogPublisher("myblog", page=make_page())
+    feed = (
+        "<rss><channel>"
+        "<item><guid>https://blog.naver.com/myblog/224511154952</guid>"
+        "<tag><![CDATA[가,나 다]]></tag></item>"
+        "<item><guid>https://blog.naver.com/myblog/224511154953</guid><tag><![CDATA[]]></tag></item>"
+        "</channel></rss>"
+    )
+    publisher._rss = lambda: feed  # type: ignore[method-assign]
+    publisher.page.wait = lambda seconds: None  # type: ignore[attr-defined]
+    assert publisher.published_tags("https://blog.naver.com/myblog/224511154952") == ["가", "나 다"]
+    assert publisher.published_tags("https://blog.naver.com/PostView.naver?blogId=myblog&logNo=224511154953") == []
+    assert publisher.published_tags("https://blog.naver.com/myblog/224511154999") is None
+    publisher.page.wait = lambda seconds: None  # type: ignore[attr-defined]
+    assert publisher.published_tags("https://blog.naver.com/myblog/224511154999", tries=1) is None
+
+
+def test_log_no_from_post_url() -> None:
+    assert publish._log_no("https://blog.naver.com/deongdion/224511154952") == "224511154952"
+    assert publish._log_no("https://blog.naver.com/PostView.naver?blogId=x&logNo=224511154952") == "224511154952"
+    assert publish._log_no("https://blog.naver.com/x/postwrite") == ""

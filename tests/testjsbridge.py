@@ -173,3 +173,78 @@ def test_bridge_version_matches_python() -> None:
     found = re.search(r"var VERSION = '([^']+)'", source)
     assert found, "bridge.js 에 VERSION 선언이 없다"
     assert found.group(1) == jsbridge.VERSION, (found.group(1), jsbridge.VERSION)
+
+
+def dialog_part() -> str:
+    """발행 팝업을 모는 부분 — 태그 단계는 여기에만 있다."""
+    source = jsbridge.bridge_source()
+    return source[source.index("function editorDialogStep") : source.index("window.__NB = {")]
+
+
+def test_tag_input_lookup_does_not_depend_on_one_selector() -> None:
+    """2026-12-10 'tagsMissed: 10' — 셀렉터 하나가 빗나가면 태그가 조용히 전부 빠졌다."""
+    dialog = dialog_part()
+    assert "TAG_SELECTORS" in dialog
+    for selector in ("input[placeholder*='태그 입력']", "input#tag-input",
+                     "[class*='tag_area'] input[type='text']"):
+        assert selector in dialog
+    # 숨은 보조 입력(fake-input)은 건드리지 않는다
+    assert "aria-hidden" in dialog
+    assert "readOnly" in dialog
+
+
+def test_tag_success_requires_a_chip() -> None:
+    """입력칸이 비기만 한 것을 성공으로 치던 예전 판정은 실패를 숨겼다."""
+    dialog = dialog_part()
+    assert "done: chips > (arg.before || 0)" in dialog
+    assert "by: 'cleared'" not in dialog
+
+
+def test_tag_step_waits_for_input_resets_stale_chips_and_retries() -> None:
+    dialog = dialog_part()
+    for step in ("'tagReady?'", "'tagCount?'", "'tagReset'", "'tagRetry'", "'tagClear'"):
+        assert "case %s" % step.replace("'", "") or step in dialog
+    run = dialog[dialog.index("async function runDialog") :]
+    for needle in ("tagReady?", "tagCount?", "tagReset", "tagRetry", "tagDetail"):
+        assert needle in run
+    # Enter 를 한 번만 누르고 포기하지 않는다
+    assert "retries < 3" in run
+    # 칩 비교는 공백을 걷어낸다(편집기가 '가을 여행'을 '가을여행'으로 넣는다)
+    assert "var chipKey = function" in dialog and "return loose(label)" in dialog
+
+
+def test_tag_detail_is_reported_with_the_dialog_result() -> None:
+    dialog = dialog_part()
+    assert "tagDetail: tagDetail" in dialog
+    assert "tagDetail.missed" in dialog
+
+
+def test_tag_step_reports_leftover_chips_outside_the_plan() -> None:
+    """계획에 없는 칩(초안에서 따라온 태그)이 남으면 결과에 이름이 있어야 한다."""
+    dialog = dialog_part()
+    assert "case 'tagList'" in dialog
+    assert "extra:" in dialog
+    run = dialog[dialog.index("async function runDialog") :]
+    assert "tagDetail.extra" in run
+    assert "tagDetail.staleLeft" in run
+    # 지워지지 않는 칩에 걸려 끝없이 돌지 않는다
+    assert "stall < 3" in run
+
+
+def test_tag_step_leaves_the_plan_in_place_and_only_clears_what_differs() -> None:
+    """계획한 태그가 이미 다 달려 있으면 지우지 않는다 — 괜한 삭제로 태그를 잃지 않게."""
+    run = dialog_part()
+    run = run[run.index("async function runDialog") :]
+    assert "pre.missing" in run and "pre.extra" in run
+    assert "지울 필요 없이 그대로 둔다" in run
+    # 계획에 없는 칩이 있을 때만 지운다
+    assert "tagReset" in run
+
+
+def test_tag_step_waits_and_can_open_a_collapsed_tag_area() -> None:
+    """태그 칸이 아예 없을 때: 기다리고, 발행 팝업 안의 '태그' 제목만 눌러 펴 본다."""
+    dialog = dialog_part()
+    assert "case 'tagOpen'" in dialog
+    assert "layer_publish" in dialog  # 편집기 본문은 누르지 않는다
+    run = dialog[dialog.index("async function runDialog") :]
+    assert "tagOpen" in run

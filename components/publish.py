@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -84,6 +85,8 @@ class PublishResult:
     failed_images: list[str] = field(default_factory=list)
     skipped_blocks: int = 0
     tags_missed: int = 0
+    tag_detail: dict[str, Any] = field(default_factory=dict)
+    published_tags: list[str] | None = None
     warnings: list[str] = field(default_factory=list)
     verified: bool = False
     screenshot: str | None = None
@@ -97,10 +100,61 @@ class PublishResult:
             "failedImages": self.failed_images,
             "skippedBlocks": self.skipped_blocks,
             "tagsMissed": self.tags_missed,
+            "tagDetail": self.tag_detail,
+            "publishedTags": self.published_tags,
             "warnings": self.warnings,
             "verified": self.verified,
             "screenshot": self.screenshot,
         }
+
+
+def _log_no(url: str) -> str:
+    """글 주소에서 logNo 를 꺼낸다."""
+    found = re.search(r"(?:logNo=|/)(\d{8,})", str(url))
+    return found.group(1) if found else ""
+
+
+def _rss_tags(feed: str, log_no: str) -> list[str] | None:
+    """RSS 에서 그 글의 ``<tag>`` 를 읽는다 — 글을 못 찾으면 ``None``."""
+    for item in re.findall(r"<item>(.*?)</item>", feed, re.S):
+        guid = re.search(r"<guid>(.*?)</guid>", item, re.S)
+        if not guid or log_no not in guid.group(1):
+            continue
+        tag = re.search(r"<tag><!\[CDATA\[(.*?)\]\]></tag>", item, re.S)
+        if not tag:
+            return []
+        return [part.strip() for part in tag.group(1).split(",") if part.strip()]
+    return None
+
+
+def _tag_key(value: str) -> str:
+    """편집기는 태그의 띄어쓰기를 지우기도 한다 — 비교는 공백을 걷어내고 한다."""
+    return re.sub(r"\s+", "", str(value).replace("#", "")).lower()
+
+
+def reconcile_tags(result: "PublishResult", plan: "PublishPlan") -> None:
+    """발행된 글의 태그와 계획을 맞춰 본다 — 팝업의 칩이 아니라 글에 붙은 값으로.
+
+    2026-12-10 발행은 팝업 단계에서 tagsMissed 10 을 보고했지만 글에는 태그 10개가 다 붙어
+    있었다(본문 해시태그가 발행 폼의 태그로 미리 채워져 같은 태그 입력이 중복으로 거절된 것).
+    그래서 팝업의 칩이 아니라 글에서 확인한 값(``published_tags``)을 사실로 삼는다.
+    """
+    planned = [str(tag).replace("#", "").strip() for tag in plan.tags if str(tag).strip()]
+    published = result.published_tags
+    if published is None:
+        if planned:
+            result.warnings.append("발행된 글에서 태그 목록을 확인하지 못했습니다 — 글에서 직접 확인해 주세요")
+        return
+    have = {_tag_key(tag) for tag in published}
+    want = {_tag_key(tag) for tag in planned}
+    missing = [tag for tag in planned if _tag_key(tag) not in have]
+    extra = [tag for tag in published if _tag_key(tag) not in want]
+    if planned:
+        result.tags_missed = len(missing)
+    if missing:
+        result.warnings.append("글에 붙지 않은 태그 %d개: %s" % (len(missing), ", ".join(missing)))
+    if extra:
+        result.warnings.append("계획에 없던 태그가 글에 붙었습니다: " + ", ".join(extra))
 
 
 def parse_schedule(value: str | datetime, *, now: datetime | None = None) -> datetime:
@@ -604,12 +658,48 @@ class NaverBlogPublisher:
                 f"발행 대화상자에서 멈췄습니다 — 발행하지 않았어요: {(result or {}).get('error') if isinstance(result, Mapping) else result}"
             )
         confirmed = self._wait_published(start, plan)
+        url = self.page.url if confirmed else None
+        published_tags = self.published_tags(url) if (confirmed and url and plan.tags) else None
         return {
             "confirmed": confirmed,
-            "url": self.page.url if confirmed else None,
+            "url": url,
             "tagsMissed": int(result.get("tagsMissed") or 0),
+            "tagDetail": result.get("tagDetail") or {},
+            "publishedTags": published_tags,
             "steps": result.get("steps") or [],
         }
+
+    def published_tags(self, url: str, *, tries: int = 4, pause: float = 4.0) -> list[str] | None:
+        """발행된 글에 실제로 붙은 태그 — RSS 의 ``<tag>`` 로 확인한다.
+
+        2026-12-10 실측: 태그 10개가 붙은 글에서도 글 HTML 의 ``tagNames``·``tagList_`` 는
+        비어 있었다. 믿을 수 있는 곳은 RSS 다 — 글마다 ``<tag>가,나</tag>`` 를 싣는다.
+        글이 아직 RSS 에 안 올라왔으면 ``None``(모름).
+        """
+        log_no = _log_no(url)
+        if not log_no:
+            return None
+        for attempt in range(max(1, tries)):
+            feed = self._rss()
+            if feed:
+                parsed = _rss_tags(feed, log_no)
+                if parsed is not None:
+                    return parsed
+            if attempt + 1 < tries:
+                self.page.wait(pause)
+        return None
+
+    def _rss(self) -> str | None:
+        """블로그 RSS 원문 — 같은 PC(한국 IP)에서 받는다."""
+        import urllib.request
+
+        url = "https://rss.blog.naver.com/%s.xml" % self.blog_id
+        try:
+            request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(request, timeout=20) as response:
+                return response.read().decode("utf-8", "replace")
+        except Exception:  # noqa: BLE001 — 확인은 덤이다
+            return None
 
     def _wait_published(self, start_url: str, plan: PublishPlan) -> bool:
         """발행 단추를 누른 뒤 — 편집기 주소를 떠나 블로그 글로 갔는가."""
@@ -680,8 +770,22 @@ class NaverBlogPublisher:
             return result
         done = self.publish(plan)
         result.tags_missed = done["tagsMissed"]
+        result.tag_detail = dict(done.get("tagDetail") or {})
         result.verified = bool(done["confirmed"])
         result.url = done["url"]
+        result.published_tags = done.get("publishedTags")
+        if result.tags_missed:
+            missed = [str(tag) for tag in result.tag_detail.get("missed") or []]
+            result.warnings.append(
+                "태그 %d개를 넣지 못했습니다%s" % (result.tags_missed, (": " + ", ".join(missed)) if missed else "")
+            )
+        extra = [str(tag) for tag in result.tag_detail.get("extra") or []]
+        if extra:
+            result.warnings.append(
+                "계획에 없는 태그가 붙어 있습니다 — 발행 전에 확인하세요: " + ", ".join(extra)
+            )
+        if result.verified:
+            reconcile_tags(result, plan)
         return result
 
 
