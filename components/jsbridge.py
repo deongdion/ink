@@ -29,7 +29,7 @@ from . import publishform
 
 BRIDGE_PACKAGE = "components"
 BRIDGE_FILE = "bridge/bridge.js"
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36"
 
 

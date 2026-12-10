@@ -24,6 +24,7 @@ from typing import Any, Iterable, Mapping, Sequence
 
 from . import jsbridge
 from .pcrpc import DEFAULT_BASE, TOKEN_ENV, PcAgent, PcAgentError
+from .pc_runner import _document as document_of
 
 #: PC 안에서 쓸 기본 자리(에이전트 root = C:\\Users\\user 기준)
 REMOTE_ROOT = "blogauto"
@@ -121,7 +122,9 @@ class PcPublish:
             source = Path(local)
             target = self._remote(JOBS_DIR, job_id, "img", f"{index}_{source.name}")
             self.agent.upload(source, target)
-            remote_map[key] = target
+            # 에이전트에는 상대 경로로 올리지만, PC 안에서 읽는 쪽(Playwright)에는
+            # 절대 경로가 와야 한다 — 아니면 패키지 폴더 기준으로 찾다가 실패한다.
+            remote_map[key] = self._win(target)
         return remote_map
 
     # -- 실행 --------------------------------------------------------------
@@ -212,6 +215,7 @@ class PcPublish:
     ) -> dict[str, Any]:
         """PC 크롬으로 편집기에 문서를 얹는다(기본) 또는 발행한다."""
         self.sync_package()
+        document = document_of(document)
         if images is None:
             given: Mapping[str, str | Path] = {}
         elif isinstance(images, Mapping):

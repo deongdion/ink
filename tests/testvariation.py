@@ -24,8 +24,16 @@ def test_random_spreads_across_options() -> None:
     assert counts.get("body_size=fs15", 0) and counts.get("body_size=fs16", 0)
     lines = {profile.line_layout for profile in profiles}
     assert len(lines) >= 3, lines
+    # 좌/우 배치는 스마트에디터가 썸네일을 버려(2026-12-10 실측) 고르지 않는다
     layouts = {profile.og_layout for profile in profiles}
-    assert len(layouts) == 3, layouts
+    assert layouts == {"large_image"}, layouts
+
+
+def test_side_layouts_still_valid_but_never_picked() -> None:
+    profile = StyleProfile(og_layout="image_left")  # 예전에 만든 문서·수동 지정은 그대로 둔다
+    assert profile.og_layout == "image_left"
+    assert StyleProfile.OG_PICK == ("large_image",)
+    assert "image_left" not in StyleProfile.OG_PICK
 
 
 def test_avoid_skips_recent_profile() -> None:

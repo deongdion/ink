@@ -26,6 +26,11 @@ BODY_SIZES: tuple[str, ...] = ("fs15", "fs16")
 TEXT_COLORS: tuple[str, ...] = ("#333d4b", "#333333", "#2f2f2f", "#222222")
 LINE_LAYOUTS: tuple[str, ...] = ("line1", "line2", "line3", "line4", "line5")
 OG_LAYOUTS: tuple[str, ...] = ("large_image", "image_left", "image_right")
+#: 실제로 골라 쓰는 배치. 스마트에디터는 좌/우 배치(image_left·image_right)를 받아는 주지만
+#: 썸네일을 버리고 글자만 남긴다 — 그림 없는 카드가 되어 large_image 로 고정한다.
+#: (2026-12-10 집 PC 실측: 같은 링크·같은 서명으로 large_image 는 높이 382px·이미지 450×270,
+#:  image_left·image_right 는 높이 112px·<img> 없음. 그래도 레이아웃 값 자체는 보존됨.)
+OG_PICK: tuple[str, ...] = ("large_image",)
 
 
 @dataclass(frozen=True)
@@ -37,6 +42,7 @@ class StyleProfile:
     TEXT_COLORS: ClassVar[tuple[str, ...]] = TEXT_COLORS
     LINE_LAYOUTS: ClassVar[tuple[str, ...]] = LINE_LAYOUTS
     OG_LAYOUTS: ClassVar[tuple[str, ...]] = OG_LAYOUTS
+    OG_PICK: ClassVar[tuple[str, ...]] = OG_PICK
 
     font: str = "nanumgothic"
     body_size: str = "fs15"
@@ -68,7 +74,7 @@ class StyleProfile:
                 body_size=rng.choice(cls.BODY_SIZES),
                 text_color=rng.choice(cls.TEXT_COLORS),
                 line_layout=rng.choice(cls.LINE_LAYOUTS),
-                og_layout=rng.choice(cls.OG_LAYOUTS),
+                og_layout=rng.choice(cls.OG_PICK),
                 heading_size="fs19",
             )
             if profile.key not in avoid_keys:

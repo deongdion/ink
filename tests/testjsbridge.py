@@ -163,3 +163,13 @@ def test_image_items_from_document(tmp_path) -> None:
     assert items[0]["path"] == str(photo)
     assert items[1]["url"] == "https://example.com/x.jpg"
     assert len(items) == 2
+
+
+def test_bridge_version_matches_python() -> None:
+    """bridge.js 의 VERSION 과 jsbridge.VERSION 이 다르면 발행이 통째로 막힌다(2026-12-10 겪음)."""
+    import re
+
+    source = jsbridge.bridge_source()
+    found = re.search(r"var VERSION = '([^']+)'", source)
+    assert found, "bridge.js 에 VERSION 선언이 없다"
+    assert found.group(1) == jsbridge.VERSION, (found.group(1), jsbridge.VERSION)

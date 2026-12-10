@@ -16,7 +16,7 @@
  */
 (function () {
   'use strict';
-  var VERSION = '0.2.0';
+  var VERSION = '0.3.0';
 
   function ctx() {
     var frame = document.querySelector('iframe[name="mainFrame"]');
@@ -309,6 +309,23 @@
    *
    * options: {startDelayMin, startDelayMax, stepMin, stepMax, chunks, dwellMs, typeChars}
    */
+  /**
+   * 제목 입력칸 — 최신 편집기(2026-12 실측)는 제목도 클래스 없는 contenteditable div 로 받는다.
+   * 제목 컴포넌트 안에 입력칸이 있으면 그것을, 아니면 편집기에 하나뿐인 contenteditable 을 쓴다.
+   */
+  function findTitleEditable(fd) {
+    try {
+      var comp = fd.querySelector('.se-documentTitle');
+      if (comp) {
+        var inner = comp.querySelector('[contenteditable]');
+        if (inner) return inner;
+      }
+      var all = fd.querySelectorAll('[contenteditable]');
+      if (all.length === 1) return all[0];
+    } catch (e) {}
+    return null;
+  }
+
   async function stageDocument(components, titleTextValue, font, options) {
     var ed = se();
     if (!ed || !ed._documentService) return { error: '편집기를 못 찾았어요' };
@@ -343,6 +360,7 @@
     }
     var titleEl = fd.querySelector(".se-documentTitle [contenteditable='true']") ||
       fd.querySelector("[class*='documentTitle'] [contenteditable='true']") ||
+      findTitleEditable(fd) ||
       fd.querySelector("[class*='documentTitle']") ||
       fd.querySelector("[data-placeholder*='제목']");
     if (titleEl) {

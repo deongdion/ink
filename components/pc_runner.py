@@ -52,6 +52,20 @@ STEALTH_ARGS = [
 ]
 
 
+def _document(raw: Any) -> dict[str, Any]:
+    """``{"version", "theme", "document": {...}}`` 껍데기와 알맹이를 모두 받는다.
+
+    ``nbblog pc --document build/p1/doc.json`` 은 kit 가 만든 껍데기 파일을 그대로 받는데,
+    발행기는 알맹이(``components``)를 기대한다. 껍데기를 그대로 넘기면 빈 문서가 된다.
+    """
+    document = dict(raw or {"components": []})
+    inner = document.get("document")
+    if isinstance(inner, Mapping) and "components" in inner:
+        document = dict(inner)
+    document.setdefault("components", [])
+    return document
+
+
 def _plan(job: Mapping[str, Any]) -> PublishPlan:
     raw = dict(job.get("plan") or {})
     return PublishPlan(
@@ -68,7 +82,8 @@ def _plan(job: Mapping[str, Any]) -> PublishPlan:
 
 
 def _open_context(job: Mapping[str, Any]):
-    """진짜 크롬(``channel="chrome"``)을 사용자 프로필 디렉터리로 띄운다."""    from playwright.sync_api import sync_playwright
+    """진짜 크롬(``channel="chrome"``)을 사용자 프로필 디렉터리로 띄운다."""
+    from playwright.sync_api import sync_playwright
 
     profile_dir = str(job.get("profile_dir") or "")
     channel = job.get("channel") or "chrome"
@@ -193,7 +208,7 @@ def run_job(job: Mapping[str, Any]) -> dict[str, Any]:
             dwell_seconds=int(job.get("dwell_seconds") or 0),
         )
         publisher.open_editor()
-        document = dict(job.get("document") or {"components": []})
+        document = _document(job.get("document"))
         images = dict(job.get("images") or {})
         published = publisher.run(
             document,

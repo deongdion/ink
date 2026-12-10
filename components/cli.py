@@ -850,7 +850,7 @@ def cmd_pc(args: argparse.Namespace) -> int:
         raise ValueError("--document 또는 --check 가 필요합니다")
     document = read_data(args.document)
     result = pc_publish.publish_on_pc(
-        document, token=args.token, blog_id=args.blog_id, title=args.title,
+        document, args.images or None, token=args.token, blog_id=args.blog_id, title=args.title,
         mode=args.mode, remote_root=args.remote_root)
     return emit({"ok": bool(result.get("ok")), "result": result}, 0 if result.get("ok") else 1)
 
@@ -1156,6 +1156,8 @@ def build_parser() -> argparse.ArgumentParser:
     pc_parser.add_argument("--wait", type=int, default=240, help="로그인 기다리는 초")
     pc_parser.add_argument("--shot", default=None, help="로그인 창 그림을 저장할 작업 공간 경로")
     pc_parser.add_argument("--document", default=None, help="doc.json 경로")
+    pc_parser.add_argument("--images", action="append", default=[], metavar="FILE",
+                           help="문서의 사진 자리 순서대로 주는 사진 경로 (여러 번 줄 수 있다)")
     pc_parser.add_argument("--title", default="")
     pc_parser.add_argument("--mode", default="editor", choices=("editor", "draft", "publish", "schedule"))
     pc_parser.add_argument("--blog-id", default="deongdion")
