@@ -204,6 +204,12 @@ class NaverBlogPublisher:
         dwell_seconds: int = 0,
         page: Any = None,
         screenshot_dir: str | Path | None = None,
+        channel: str | None = None,
+        stealth: bool = True,
+        locale: str = "ko-KR",
+        timezone_id: str = "Asia/Seoul",
+        viewport: tuple[int, int] | None = None,
+        stage_options: Mapping[str, Any] | None = None,
     ) -> None:
         self.blog_id = blog_id
         self.storage_state = storage_state
@@ -215,6 +221,13 @@ class NaverBlogPublisher:
         self.timeout_ms = timeout_ms
         self.dwell_seconds = dwell_seconds
         self.screenshot_dir = Path(screenshot_dir) if screenshot_dir else None
+        self.channel = channel
+        self.stealth = stealth
+        self.locale = locale
+        self.timezone_id = timezone_id
+        self.viewport = viewport
+        self.stage_options = dict(stage_options or {})
+        self.last_stage: dict[str, Any] = {}
         self.page: Any = PlaywrightPage(page) if page is not None and not isinstance(page, PlaywrightPage) else page
         self._owned = page is None
         self._play = None
@@ -252,8 +265,39 @@ class NaverBlogPublisher:
                 "또는 `nbblog login --headed` 로 storage_state.json 을 만들어 주세요"
             )
         self._play = sync_playwright().start()
-        self._browser = self._play.chromium.launch(headless=self.headless, slow_mo=self.slow_mo)
-        self._context = self._browser.new_context(storage_state=state)
+        args = [
+            "--disable-blink-features=AutomationControlled",
+            "--no-first-run",
+            "--no-default-browser-check",
+        ]
+        if self.stealth and not self.headless:
+            args.append("--start-maximized" if not self.viewport else "--window-size=1280,900")
+        launch: dict[str, Any] = {
+            "headless": self.headless,
+            "slow_mo": self.slow_mo,
+            "args": args,
+            "ignore_default_args": ["--enable-automation"],
+        }
+        if self.channel:
+            try:
+                self._browser = self._play.chromium.launch(channel=self.channel, **launch)
+            except Exception as error:  # noqa: BLE001 — 크롬이 없으면 번들 크로미움
+                self.warnings.append(f"{self.channel} 채널로 못 띄워 번들 크로미움을 씁니다: {error}")
+                self._browser = self._play.chromium.launch(**launch)
+        else:
+            self._browser = self._play.chromium.launch(**launch)
+        viewport = {"width": self.viewport[0], "height": self.viewport[1]} if self.viewport else None
+        self._context = self._browser.new_context(
+            storage_state=state,
+            locale=self.locale,
+            timezone_id=self.timezone_id,
+            viewport=viewport,
+        )
+        if self.stealth:
+            # 자동화 표시를 지우고, 플러그인·언어·크롬 객체를 실제 브라우저처럼 둔다
+            self._context.add_init_script(
+                "Object.defineProperty(navigator, 'webdriver', {get: () => undefined});"
+            )
         self.page = PlaywrightPage(self._context.new_page())
         return self
 
@@ -532,10 +576,12 @@ class NaverBlogPublisher:
             signs=signs or {},
             represent_id=represent_id if represent_id is not None else publishform.UNSET,
         )
-        script = jsbridge.replace_script(payload["document"]["components"], title or _title_of(document), self.font)
+        script = jsbridge.replace_script(payload["document"]["components"], title or _title_of(document),
+                                         self.font, self.stage_options or None)
         shot = self.call(script) or {}
         if shot.get("error"):
             raise PublishError(str(shot["error"]))
+        self.last_stage = shot
         return int(shot.get("skipped") or 0)
 
     def save_draft(self) -> dict[str, Any]:

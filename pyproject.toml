@@ -17,6 +17,8 @@ classifiers = [
 ]
 dependencies = [
   "PyYAML>=6.0",
+  # Windows 에는 tzdata 가 없다 — ZoneInfo("Asia/Seoul") 이 실패한다
+  "tzdata; sys_platform == 'win32'",
 ]
 
 [project.optional-dependencies]
@@ -24,10 +26,10 @@ dependencies = [
 publish = ["playwright>=1.40"]
 # MCP 서버 — 피클 밖의 MCP 클라이언트에서도 쓸 수 있다
 mcp = ["mcp>=1.2"]
-# 더미 사진(5조각 콜라주) 생성
-images = ["Pillow>=10"]
+# 더미 사진(5조각 콜라주) 생성 · 사진 지문·메타 후처리
+images = ["Pillow>=10", "piexif>=1.1", "numpy>=1.26"]
 # 개발
-dev = ["pytest>=8", "playwright>=1.40", "mcp>=1.2", "Pillow>=10"]
+dev = ["pytest>=8", "playwright>=1.40", "mcp>=1.2", "Pillow>=10", "piexif>=1.1", "numpy>=1.26"]
 
 [project.scripts]
 nbblog = "components.cli:main"

@@ -29,7 +29,7 @@ from . import publishform
 
 BRIDGE_PACKAGE = "components"
 BRIDGE_FILE = "bridge/bridge.js"
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36"
 
 
@@ -69,8 +69,24 @@ def model_images_script() -> str:
     return "window.__NB.modelImages()"
 
 
-def replace_script(components: list[dict[str, Any]], title: str = "", font: str = publishform.DEFAULT_FONT) -> str:
+def replace_script(components: list[dict[str, Any]], title: str = "", font: str = publishform.DEFAULT_FONT,
+                   options: Mapping[str, Any] | None = None) -> str:
+    """문서 전체를 사람처럼 나눠 얹는다(클릭·키 입력·스크롤·머무름 포함).
+
+    ``options``: ``startDelayMin``·``startDelayMax``·``stepMin``·``stepMax``·
+    ``chunks``·``dwellMs``·``typeChars`` (생략하면 브릿지 기본값).
+    """
+    if options:
+        return f"window.__NB.replaceDocument({js(components)}, {js(title)}, {js(font)}, {js(dict(options))})"
     return f"window.__NB.replaceDocument({js(components)}, {js(title)}, {js(font)})"
+
+
+def stage_script(components: list[dict[str, Any]], title: str = "", font: str = publishform.DEFAULT_FONT,
+                 options: Mapping[str, Any] | None = None) -> str:
+    """``replaceDocument`` 와 같은 일을 이름으로 드러낸 것 — 단계별 편집."""
+    if options:
+        return f"window.__NB.stage({js(components)}, {js(title)}, {js(font)}, {js(dict(options))})"
+    return f"window.__NB.stage({js(components)}, {js(title)}, {js(font)})"
 
 
 def dialog_step_script(step: str, plan: Mapping[str, Any], arg: Any = None) -> str:
@@ -200,7 +216,6 @@ def build_browser_scripts(
         "dialog": None,
         "saveDraft": save_draft_script(),
     }
-
     if document is not None:
         items = list(images) if images is not None else image_items_from_document(document)
         if items:

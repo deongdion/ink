@@ -35,11 +35,40 @@ def test_bridge_source_has_all_functions() -> None:
         "pasteImage",
         "uploadBatch",
         "replaceDocument",
+        "stage",
+        "newId",
         "dialogStep",
         "runDialog",
         "saveDraft",
     ):
         assert name in source
+
+
+def test_bridge_uses_se_uuid_ids() -> None:
+    """순차 번호(p-d10cp11) 대신 SE-<uuid4> 만 만든다."""
+    source = jsbridge.bridge_source()
+    assert "crypto.randomUUID" in source
+    assert "function newId()" in source
+    assert "SE-' + uuidV4()" in source
+    assert "id: 'p-'" not in source
+    assert "nid('p')" not in source
+
+
+def test_stage_is_staged_not_instant() -> None:
+    """문서를 0초에 한 번에 갈아치우지 않고 클릭·키·스크롤·대기를 섞는다."""
+    source = jsbridge.bridge_source()
+    stage = source[source.index("async function stageDocument") : source.index("function replaceDocument")]
+    for needle in ("setComponentList(structuredClone(fresh.slice(0, upto)))", "execCommand('insertText'",
+                   "KeyboardEvent('keydown'", "mousemove", "scroll", "sleep(Math.round(rnd("):
+        assert needle in stage
+    assert "stats.chunks" in stage
+
+
+def test_replace_script_passes_stage_options() -> None:
+    script = jsbridge.replace_script([{"@ctype": "text"}], "제목", "nanumgothic",
+                                     {"chunks": 4, "dwellMs": 3000})
+    assert "replaceDocument" in script and "\"chunks\": 4" in script
+    assert jsbridge.stage_script([], "t").startswith("window.__NB.stage(")
 
 
 def test_probe_returns_ready_without_mainframe() -> None:

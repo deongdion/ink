@@ -130,6 +130,8 @@ nbblog bridge-js --document my-post/doc.json --out my-post/bridge
 | `payload --document doc.json [--uploads …] [--signs …]` | 발행 폼 문서 만들기 |
 | `bridge-js --document doc.json --out DIR` | `browser_evaluate` 용 JS 묶음 |
 | `publish --document … --blog-id … --mode …` | Playwright 로 발행 |
+| `pc --check` / `pc --login` / `pc --document … --mode …` | 집 PC(진짜 크롬·한국 IP)로 확인·로그인·발행 |
+| `sanitize --in 사진… --out DIR [--kind body\|thumb] [--report 파일]` | 사진 지문·규격·메타 후처리 |
 | `stats [--interval day/week/month] …` | 크리에이터 어드바이저 성과 |
 | `adpost [--start …] [--end …]` | 애드포스트 수익·노출·클릭 |
 | `categories --blog-id ID` | 블로그 카테고리(부모·글 수·트리) |
@@ -156,7 +158,8 @@ nbblog bridge-js --document my-post/doc.json --out my-post/bridge
 `NB_TEMPLATES_DIR`(사용자 템플릿 폴더), `NB_STORAGE_STATE`(세션 파일),
 `NB_NEIGHBORS_DAILY_LIMIT`·`NB_NEIGHBORS_STATE`(서로이웃 한도·활동 기록),
 `NB_CA_*`(크리에이터 어드바이저 경로 덮어쓰기), `NAVER_AD_API_KEY`·`NAVER_AD_SECRET_KEY`·
-`NAVER_AD_CUSTOMER_ID`(키워드 검색량).
+`NAVER_AD_CUSTOMER_ID`(키워드 검색량), `PC_AGENT_TOKEN`(집 PC 에이전트 토큰 —
+저장소에 적지 않는다), `NAVER_NID_AUT`·`NAVER_NID_SES`(PC 프로필에 심을 세션 쿠키).
 
 ---
 
@@ -427,7 +430,9 @@ nbblog publish --document doc.json --blog-id myblog --mode schedule \
 1. `blog.naver.com/{blog_id}/postwrite` 열기 → `mainFrame` → `SmartEditor` 준비 확인
 2. 사진 붙여넣기 → 올라온 주소(pstatic)가 될 때까지 폴링
 3. `oglink` 서명·지도 그림 채우기
-4. `setComponentList` 로 문서 전체 교체 (제목·대표·배너 포함)
+4. 문서를 **사람처럼 나눠서** 얹는다 — 제목 클릭·앞 몇 글자 실제 입력·본문을 4~9덩이로
+   점점 늘려가며 삽입·덩이 사이 마우스/스크롤/키 이벤트·머무름(`stageDocument`).
+   모든 id 는 네이버 기본 형식 `SE-<uuid4>` 로 새로 발급한다
 5. (선택) `--dwell 초` 만큼 머문 뒤 발행 대화상자에서 카테고리·태그·공개설정·예약
 
 **주의**
@@ -439,6 +444,57 @@ nbblog publish --document doc.json --blog-id myblog --mode schedule \
 * 사진을 하나라도 못 올리면 발행/예약하지 않는다(`--allow-missing-images` 로 풀 수 있다).
 * 연달아 발행하면 네이버가 튕길 수 있다 — `--dwell 30` 이상을 권한다.
 * 발행은 사용자 계정으로 나가는 일이다. 본인 계정·본인 글에만 쓰고, 네이버 정책을 따른다.
+
+### 8.3 집 PC(한국 IP)로 발행 — `nbblog pc`
+
+이 도구를 돌리는 서버는 보통 해외 데이터센터에서 나간다. 네이버는 그 대역에서 반복
+발행하는 계정을 걸러 왔다. `nbblog pc` 는 **편집기와 발행만 집 PC의 진짜 크롬**으로
+넘겨 접속 IP를 한국 가정집 대역으로 바꾼다(`pc.rockp.in` 에이전트 필요).
+
+```bash
+# PC 크롬이 살아 있고 네이버에 로그인돼 있는지
+export PC_AGENT_TOKEN=…        # 토큰은 환경변수로만. 저장소에 적지 않는다
+nbblog pc --check
+
+# 로그인이 없을 때 — PC 에 크롬 창을 열어 둔다(QR 이면 폰으로 찍어 승인)
+nbblog pc --login --wait 240 --shot browser/pc_login.png
+
+# 편집기까지만 / 실제 발행
+nbblog pc --document doc.json --title "제목" --mode editor
+nbblog pc --document doc.json --title "제목" --mode publish
+```
+
+세션이 없으면 쿠키로도 넘길 수 있다 — `NAVER_NID_AUT`·`NAVER_NID_SES` 환경변수를
+두면 실행할 때 PC 프로필에 심는다(값은 어디에도 저장하지 않는다).
+
+### 8.4 사진 후처리 — `nbblog sanitize`
+
+생성 이미지의 지문(워터마크·픽셀 주기)과 고정 규격(`1000×1000`·`d10cp1_1.jpg`·메타 0)은
+사람이 찍은 사진과 다르다. `sanitize` 는 픽셀을 실제로 건드려 그 흔적을 지우고,
+자연스러운 이름·비율·EXIF 를 붙인다.
+
+```bash
+# 한 장 (본문 비율·자연 파일명·카메라 EXIF)
+nbblog sanitize --in raw.png --out photos/ --kind body
+
+# 한 글 묶음 — 같은 기기·같은 촬영 세션, 첫 장만 1:1 썸네일
+nbblog sanitize --in bg.png --in body1.png --in body2.png --out photos/
+
+# 결과 파일의 지문만 보기
+nbblog sanitize --report photos/IMG_4821.jpg
+```
+
+파이프라인: 미세 회전(±0.2~0.7°) → 가장자리 크롭(0.5~1.2%) → 비율별 리사이즈 →
+밝기·대비·채도·선명도 ±2~5% → 가우시안 노이즈(σ1.5~3.0) → JPEG 2단 재인코딩
+(quality 86~94) → EXIF(Make·Model·DateTimeOriginal·FNumber·FocalLength·LensModel, **GPS 없음**).
+
+### 8.5 서식 변주 — `components.variation`
+
+매 글 같은 `nanumsquare + #333d4b + fs16 + line5 + large_image` 조합은 그 자체로
+"같은 틀"이라는 신호다. `StyleProfile.random()` 이 글마다 서체(나눔고딕·나눔스퀘어·
+나눔명조)·본문 크기(fs15/fs16)·글자색·구분선(line1~5)·링크카드 배치(large_image·
+image_left·image_right)를 한 벌 뽑는다. 소제목 크기는 `fs19` 로 고정한다 — `audit` 이
+소제목을 알아보는 기준이다.
 
 ---
 

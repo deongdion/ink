@@ -815,6 +815,46 @@ def cmd_mcp(args: argparse.Namespace) -> int:
     return mcpserver.main()
 
 
+def cmd_sanitize(args: argparse.Namespace) -> int:
+    """사진 후처리 — AI 지문·고정 규격·메타 흔적을 지운다."""
+    from . import image_sanitize as images
+
+    if args.report:
+        return emit({"ok": True, "signature": images.strippable_signature(args.report)})
+    if not args.source:
+        raise ValueError("--in 이 필요합니다")
+    if args.kind == "thumb" or len(args.source) == 1:
+        rows = [
+            images.sanitize_file(src, args.out, kind=args.kind,
+                                 seed=None if args.seed is None else args.seed + index).to_dict()
+            for index, src in enumerate(args.source)
+        ]
+    else:
+        rows = [item.to_dict() for item in images.sanitize_post(
+            args.source, args.out, thumb_index=0, seed=args.seed)]
+    return emit({"ok": True, "out": str(args.out), "images": rows})
+
+
+def cmd_pc(args: argparse.Namespace) -> int:
+    """집 PC(진짜 크롬·한국 IP)로 확인·발행."""
+    from . import pc_publish
+
+    if args.check:
+        return emit({"ok": True, "check": pc_publish.check_pc(
+            args.token, blog_id=args.blog_id, remote_root=args.remote_root)})
+    if args.login:
+        return emit({"ok": True, "login": pc_publish.login_pc(
+            args.token, blog_id=args.blog_id, wait_seconds=args.wait,
+            local_shot=args.shot, remote_root=args.remote_root)})
+    if not args.document:
+        raise ValueError("--document 또는 --check 가 필요합니다")
+    document = read_data(args.document)
+    result = pc_publish.publish_on_pc(
+        document, token=args.token, blog_id=args.blog_id, title=args.title,
+        mode=args.mode, remote_root=args.remote_root)
+    return emit({"ok": bool(result.get("ok")), "result": result}, 0 if result.get("ok") else 1)
+
+
 # ---------------------------------------------------------------------------
 # 파서
 # ---------------------------------------------------------------------------
@@ -1101,6 +1141,28 @@ def build_parser() -> argparse.ArgumentParser:
     example_parser.add_argument("--out", default="nbexample")
     example_parser.set_defaults(func=cmd_example)
 
+    sanitize_parser = sub.add_parser("sanitize", help="사진 지문·규격·메타 후처리")
+    sanitize_parser.add_argument("--in", dest="source", action="append", default=[],
+                                 help="입력 사진(여러 번 줄 수 있다)")
+    sanitize_parser.add_argument("--out", default=".", help="출력 폴더")
+    sanitize_parser.add_argument("--kind", default="body", choices=("body", "thumb"))
+    sanitize_parser.add_argument("--seed", type=int, default=None)
+    sanitize_parser.add_argument("--report", default=None, help="이 파일의 지문만 출력")
+    sanitize_parser.set_defaults(func=cmd_sanitize)
+
+    pc_parser = sub.add_parser("pc", help="집 PC(진짜 크롬·한국 IP)로 확인·발행")
+    pc_parser.add_argument("--check", action="store_true", help="PC 로그인·브라우저 상태만 확인")
+    pc_parser.add_argument("--login", action="store_true", help="PC 크롬 로그인 창을 열어 둔다(사람이 로그인·QR 승인)")
+    pc_parser.add_argument("--wait", type=int, default=240, help="로그인 기다리는 초")
+    pc_parser.add_argument("--shot", default=None, help="로그인 창 그림을 저장할 작업 공간 경로")
+    pc_parser.add_argument("--document", default=None, help="doc.json 경로")
+    pc_parser.add_argument("--title", default="")
+    pc_parser.add_argument("--mode", default="editor", choices=("editor", "draft", "publish", "schedule"))
+    pc_parser.add_argument("--blog-id", default="deongdion")
+    pc_parser.add_argument("--token", default=None, help="PC 토큰(없으면 PC_AGENT_TOKEN)")
+    pc_parser.add_argument("--remote-root", default="blogauto")
+    pc_parser.set_defaults(func=cmd_pc)
+
     mcp_parser = sub.add_parser("mcp", help="MCP 서버 실행(stdio)")
     mcp_parser.set_defaults(func=cmd_mcp)
 
@@ -1118,6 +1180,13 @@ def main(argv: list[str] | None = None) -> int:
         return fail(str(error), 1, status=getattr(error, "status", None))
     except (categories_mod.CategoryError, research.SearchError, research.PostError) as error:
         return fail(str(error), 1, status=getattr(error, "status", None))
+    except Exception as error:  # noqa: BLE001 — PC·발행 오류는 도구별 예외가 많다
+        from .pcrpc import PcAgentError
+        from .publish import PublishError
+
+        if isinstance(error, (PcAgentError, PublishError)):
+            return fail(str(error), 1)
+        raise
     except KeyboardInterrupt:  # pragma: no cover
         return fail("중단했습니다", 130)
 
