@@ -25,11 +25,32 @@ MIN_BODY = 700
 MAX_PARAGRAPH = 320
 MAX_SENTENCES = 4
 MAX_HASHTAGS = 10
-MAX_LINKS = 3
 MAX_KEYWORD_RATIO = 0.03
+#: 내부링크 권장 범위 — 외부링크 대신 내 글을 1~2개 잇는다.
+MIN_INTERNAL_LINKS = 1
+MAX_INTERNAL_LINKS = 2
+BLOG_ID = "deongdion"
 
 CLICKBAIT = ("충격", "경악", "대박", "무조건", "100%", "역대급", "역대 최초", "속보", "결국 터졌")
 SENTENCE_END = re.compile(r"[.!?。！？]")
+#: 전화번호 모양 — 외부 상담·예약 번호는 본문에 싣지 않는다.
+PHONE = re.compile(r"(?<!\d)(?:0\d{1,2}[-.\s]?\d{3,4}[-.\s]?\d{4}|1[5-9]\d{2}[-.\s]?\d{4})(?!\d)")
+URL_IN_TEXT = re.compile(r"https?://[^\s<>\"']+")
+#: 네이버에 파일로 올라간 사진의 주소 — 이 호스트가 아니면서 http(s) 주소만 있는 사진은 '히든'이 된다.
+NAVER_FILE_HOSTS = re.compile(r"(postfiles\.pstatic\.net|mblogthumb-phinf\.pstatic\.net|blogfiles\.pstatic\.net)", re.I)
+QUESTION_END = re.compile(r"(\?|까요|나요|실까요|을까요|ㄹ까요|어떤가요|인가요)[\s.!?~]*$")
+
+
+def is_url_only_image(component: Mapping[str, Any]) -> bool:
+    """주소만 있는 사진(네이버에 파일로 안 올린 사진)인가."""
+    if component.get("hiddenImage"):
+        return True
+    if component.get("internalResource") is False:
+        return True
+    src = str(component.get("src") or "")
+    if re.match(r"https?://", src):
+        return not NAVER_FILE_HOSTS.search(src)
+    return False
 
 
 def _text_of_paragraph(paragraph: Mapping[str, Any]) -> str:
@@ -45,6 +66,9 @@ def collect(document: Mapping[str, Any] | None = None,
     images = 0
     tables = 0
     sections = 0
+    links: list[str] = []
+    url_images: list[str] = []
+    title_background = False
 
     if document:
         comps = (document.get("document") or document).get("components") or []
@@ -54,9 +78,15 @@ def collect(document: Mapping[str, Any] | None = None,
                 title_text = "".join(_text_of_paragraph(p) for p in comp.get("title") or [])
                 if title_text.strip():
                     title = title_text.strip()
+                if comp.get("background"):
+                    title_background = True
                 continue
             if ctype == "text":
                 for para in comp.get("value") or []:
+                    for node in para.get("nodes") or []:
+                        url = ((node.get("link") or {}).get("url"))
+                        if url:
+                            links.append(str(url))
                     text = _text_of_paragraph(para).strip()
                     if not text:
                         continue
@@ -69,6 +99,12 @@ def collect(document: Mapping[str, Any] | None = None,
                         paragraphs.append(text)
             elif ctype == "image":
                 images += 1
+                if is_url_only_image(comp):
+                    url_images.append(str(comp.get("src") or ""))
+            elif ctype == "oglink":
+                link = str(comp.get("link") or "")
+                if link:
+                    links.append(link)
             elif ctype == "table":
                 tables += 1
         sections = 0
@@ -114,9 +150,22 @@ def collect(document: Mapping[str, Any] | None = None,
                 paragraphs.append(text)
         tables += len(content.get("tables") or [])
         images += len(content.get("images") or [])
+        for item in content.get("links") or []:
+            link = item.get("url") if isinstance(item, Mapping) else item
+            if link:
+                links.append(str(link))
+        for item in content.get("images") or []:
+            srcs = []
+            if isinstance(item, Mapping):
+                srcs = [item.get("url") or item.get("src") or ""]
+            elif isinstance(item, str):
+                srcs = [item]
+            url_images.extend([str(src) for src in srcs if re.match(r"https?://", str(src or ""))])
         sections += len([p for p in paragraphs if len(p) <= 40 and not p.endswith((".", "다."))])
 
     body = "\n".join(paragraphs)
+    for match in URL_IN_TEXT.finditer(body):
+        links.append(match.group(0))
     hashtags = content.get("hashtags") or content.get("tags") if content else None
     return {
         "title": title.strip(),
@@ -126,6 +175,10 @@ def collect(document: Mapping[str, Any] | None = None,
         "tables": tables,
         "sections": sections,
         "hashtags": hashtags or [],
+        "links": links,
+        "urlImages": url_images,
+        "titleBackground": title_background,
+        "lastParagraph": next((p for p in reversed(paragraphs) if p.strip()), ""),
     }
 
 
@@ -177,8 +230,40 @@ def audit(content: Mapping[str, Any] | None = None,
     add("images", data["images"] >= 1, f"이미지 {data['images']}장", penalty=10)
     add("structure", data["sections"] >= 2, f"소제목 {data['sections']}개", penalty=8)
 
-    links = len(re.findall(r"https?://", body))
-    add("links", links <= MAX_LINKS, f"본문 링크 {links}개 (권장 {MAX_LINKS}개 이하)", penalty=6)
+    # 링크 — 외부링크는 전면 금지, 내부링크(내 글) 1~2개가 기본
+    all_links = list(dict.fromkeys(data["links"]))
+    internal = [link for link in all_links if re.search(rf"blog\.naver\.com/{BLOG_ID}/", link)]
+    external = [link for link in all_links if link not in internal]
+    add("external_links", not external,
+        f"외부링크 {len(external)}개 — 본문·인용구·링크카드에 싣지 않는다: {', '.join(external[:3])}"
+        if external else "외부링크 0개",
+        severity="fail", penalty=25)
+    add("internal_links", MIN_INTERNAL_LINKS <= len(internal) <= MAX_INTERNAL_LINKS,
+        f"내부링크 {len(internal)}개 (권장 {MIN_INTERNAL_LINKS}~{MAX_INTERNAL_LINKS}개 — 내 기존 글 연결)",
+        penalty=8)
+
+    # 전화번호 — 상담·예약 번호도 본문에 적지 않는다
+    phones = list(dict.fromkeys(PHONE.findall(title + "\n" + body)))
+    add("phone_number", not phones,
+        f"전화번호로 보이는 표기: {', '.join(phones[:3])}" if phones else "전화번호 표기 없음",
+        severity="fail", penalty=20)
+
+    # 히든 요소 — 제목 배경(커버)과 주소만 있는 사진은 블라이가 '히든'으로 센다
+    hidden_notes: list[str] = []
+    if data["titleBackground"]:
+        hidden_notes.append("제목 배경(커버) 이미지")
+    if data["urlImages"]:
+        hidden_notes.append(f"주소만 있는 사진 {len(data['urlImages'])}장")
+    add("hidden_elements", not hidden_notes,
+        "히든 요소: " + " · ".join(hidden_notes) if hidden_notes else "히든 요소 없음(제목 커버·주소 사진 없음)",
+        severity="fail", penalty=20)
+
+    # 소통 — 마지막 한 줄은 댓글을 부르는 질문
+    last_paragraph = data["lastParagraph"]
+    add("closing_question", bool(QUESTION_END.search(last_paragraph)),
+        "마지막 문단이 질문으로 끝난다" if QUESTION_END.search(last_paragraph)
+        else "마지막 문단이 질문으로 끝나지 않는다 (댓글 유도 한 줄 추가)",
+        penalty=4)
 
     tags = data["hashtags"] if isinstance(data["hashtags"], (list, tuple)) else []
     add("hashtags", len(tags) <= MAX_HASHTAGS, f"해시태그 {len(tags)}개", penalty=4)
@@ -195,7 +280,8 @@ def audit(content: Mapping[str, Any] | None = None,
         "score": score,
         "title": title,
         "stats": {"chars": chars, "paragraphs": len(paragraphs), "images": data["images"],
-                  "tables": data["tables"], "sections": data["sections"], "links": links},
+                  "tables": data["tables"], "sections": data["sections"],
+                  "links": len(all_links), "internalLinks": len(internal), "externalLinks": len(external)},
         "checks": checks,
         "issues": [c for c in failed],
     }

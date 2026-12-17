@@ -26,10 +26,12 @@ def _content(**overrides):
             "마지막으로 충전기와 보조배터리다. 기내 반입 규정상 100Wh 이하만 가능하다.\n"
             "일본 콘센트는 110V라 돼지코를 준비하고, 멀티 충전기는 하나로 통일한다.\n"
             "보조배터리는 기내 선반이 아니라 좌석 아래 가방에 넣어야 한다.\n"
-            "숙소 콘센트 수가 적은 경우가 있어 3구 멀티탭이 의외로 유용하다.",
+            "숙소 콘센트 수가 적은 경우가 있어 3구 멀티탭이 의외로 유용하다.\n"
+            "여러분은 일본 여행에서 꼭 챙기는 준비물이 있나요?",
         ],
         "tables": [[["항목", "확인 포인트"]]],
         "images": [{"url": "a.png"}],
+        "links": ["https://blog.naver.com/deongdion/224508095558"],
         "hashtags": ["일본여행", "여행준비물"],
     }
     base.update(overrides)
@@ -114,7 +116,8 @@ def test_audit_counts_quotation_headings_as_sections():
     assert result["stats"]["sections"] == 3
     structure = next(check for check in result["checks"] if check["name"] == "structure")
     assert structure["ok"] is True
-    assert result["score"] >= 90
+    # 내부링크·마지막 질문은 새 기본값이라 여기서는 빠져 있다(감점만). 구조 판정만 본다.
+    assert result["score"] >= 80
 
 
 def test_audit_ignores_long_quotation_as_body_quote():
@@ -139,3 +142,35 @@ def test_audit_ignores_long_quotation_as_body_quote():
 def test_summary_lines_mentions_verdict():
     lines = audit.summary_lines(audit.audit(_content()))
     assert lines and "품질 진단" in lines[0]
+
+
+def test_audit_blocks_external_link_phone_and_hidden() -> None:
+    result = audit.audit(_content(
+        texts=["외부 안내는 https://example.com/guide 에서 확인한다.", "문의는 02-1234-5678 로 한다. 끝."],
+        links=["https://example.com/guide"],
+        images=[{"url": "https://postfiles.pstatic.net/x.png"}],
+    ))
+    names = {issue["name"] for issue in result["issues"]}
+    assert "external_links" in names
+    assert "phone_number" in names
+    assert "hidden_elements" in names
+    assert result["ok"] is False
+
+
+def test_audit_counts_internal_link_and_closing_question() -> None:
+    result = audit.audit(_content())
+    stats = result["stats"]
+    assert stats["internalLinks"] == 1 and stats["externalLinks"] == 0
+    closing = next(check for check in result["checks"] if check["name"] == "closing_question")
+    assert closing["ok"] is True
+
+
+def test_audit_phone_patterns() -> None:
+    for text in ("문의 02-1234-5678", "예약 070-7178-5599", "대표 1588-7967", "010.1234.5678"):
+        result = audit.audit({"title": "문의 안내", "texts": [text]})
+        names = {issue["name"] for issue in result["issues"]}
+        assert "phone_number" in names, text
+    for text in ("2026-12-16 발권", "1,000엔", "3,140엔", "100-240V"):
+        result = audit.audit({"title": "일본 면세 환급", "texts": [text]})
+        names = {issue["name"] for issue in result["issues"]}
+        assert "phone_number" not in names, text

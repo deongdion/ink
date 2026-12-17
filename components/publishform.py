@@ -364,27 +364,32 @@ def to_publish_document(
     uploads: Mapping[str, Upload | Mapping[str, Any]] | None = None,
     signs: Mapping[str, Mapping[str, Any]] | None = None,
     represent_id: str | None = UNSET,  # type: ignore[assignment]
+    allow_url_images: bool = False,
 ) -> dict[str, Any]:
     """발행용 문서로 옮겨 담는다.
 
     ``uploads``: 우리 이미지 주소 → 업로드 결과. 못 채운 이미지 블록은 뺀다.
     ``signs``: 링크 URL → oglink 응답(``oglinkSign`` + ``oglink.summary``).
+    ``allow_url_images``: 주소만 있는 사진(``hiddenImage``)을 본문에 주소째 싣는다.
+    기본값은 빼는 것 — 그런 사진은 블라이가 '히든'으로 세고, 제목 배경도 같은 이유로 만들지 않는다.
+    뺐거나 못 올린 사진은 결과의 ``warnings`` 에 남는다.
     """
     uploads = {str(key): _as_upload(value) for key, value in (uploads or {}).items()}
     signs = dict(signs or {})
 
-    state: dict[str, Any] = {"components": [], "represent": None, "banner": None}
+    state: dict[str, Any] = {"components": [], "represent": None}
+    skipped_url_images: list[str] = []
+    skipped_no_upload: list[str] = []
 
     def image_align(item: Mapping[str, Any]) -> str | None:
         picked = item.get("align") or align
         return picked if picked and picked != DEFAULT_ALIGN else None
 
     def take(item: Mapping[str, Any]) -> bool:
+        """첫 대표 이미지만 대표로 표시한다(본문에서 빼지는 않는다)."""
         if item.get("represent") and state["represent"] is None:
             state["represent"] = item
             return True
-        if state["banner"] is None and not item.get("represent") and not item.get("linkImage"):
-            state["banner"] = item
         return False
 
     def flush_hidden(run: list[dict[str, Any]]) -> None:
@@ -484,13 +489,20 @@ def to_publish_document(
             continue
 
         if ctype == "image" and is_hidden_image(component):
-            pending.append(
-                {
-                    "hiddenSource": component,
-                    "width": int(component.get("width") or 0),
-                    "height": int(component.get("height") or 0),
-                }
-            )
+            # 주소만 있는 사진(네이버에 파일로 안 올린 사진)은 블라이가 '히든'으로 센다.
+            # 기본값은 싣지 않는 것 — 정말 필요할 때만 allow_url_images 로 켠다.
+            if allow_url_images:
+                pending.append(
+                    {
+                        "hiddenSource": component,
+                        "width": int(component.get("width") or 0),
+                        "height": int(component.get("height") or 0),
+                    }
+                )
+            else:
+                src = str(component.get("src") or "")
+                if src and src not in skipped_url_images:
+                    skipped_url_images.append(src)
             continue
 
         if ctype == "image":
@@ -507,6 +519,10 @@ def to_publish_document(
                 if component.get("align"):
                     item["align"] = component["align"]
                 pending.append(item)
+            else:
+                src = str(component.get("src") or "")
+                if src and src not in skipped_no_upload:
+                    skipped_no_upload.append(src)
             continue
 
         flush_images(pending)
@@ -623,15 +639,11 @@ def to_publish_document(
         "align": "left",
         "@ctype": "documentTitle",
     }
-    banner = state["banner"]
-    if banner:
-        title["background"] = {
-            "image": image_component(banner, represent=False, width_percentage=0, content_mode="fit"),
-            "point": {"x": 50, "y": 50, "@ctype": "point"},
-            "@ctype": "background",
-        }
+    # 제목 배경(커버) 이미지는 넣지 않는다 — 네이버가 제목 컴포넌트에
+    # <img class="se-title-cover-exception-image">를 따로 심고, 블라이가 이 숨은 사진을
+    # '히든'으로 센다(2026-12-17 30편 실측: 히든 1 = 제목 커버 1, 커버 0인 글은 전부 히든 0).
 
-    return {
+    payload = {
         "documentId": "",
         "document": {
             "version": EDITOR_VERSION,
@@ -642,7 +654,12 @@ def to_publish_document(
             # di: 에디터 체류 통계 — st 는 체류 ms 의 근사치
             "di": {"dif": False, "dio": [{"dis": "N", "dia": {"t": 0, "p": 0, "st": 3000, "sk": 0}}]},
         },
+        "warnings": {
+            "urlImages": list(skipped_url_images),
+            "noUpload": list(skipped_no_upload),
+        },
     }
+    return payload
 
 
 def _table_component(component: Mapping[str, Any], font: str | None) -> dict[str, Any]:

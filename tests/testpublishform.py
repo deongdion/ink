@@ -132,7 +132,8 @@ def test_publish_document_drops_unuploaded_images() -> None:
     assert [component["@ctype"] for component in payload["document"]["components"]] == ["documentTitle"]
 
 
-def test_publish_document_single_image_and_banner() -> None:
+def test_publish_document_single_image_no_title_cover() -> None:
+    """대표 이미지·두 번째 이미지가 모두 본문에 남고, 제목 배경(히든 사진)은 만들지 않는다."""
     payload = to_publish_document(
         doc(
             {"@ctype": "image", "id": "i1", "src": "a.png", "represent": True},
@@ -145,7 +146,19 @@ def test_publish_document_single_image_and_banner() -> None:
     title, group = components[0], components[1]
     assert group["@ctype"] == "imageGroup"
     assert [image["represent"] for image in group["images"]] == [True, False]
-    assert title["background"]["image"]["src"] == "https://blogfiles.pstatic.net/b.png"
+    # 제목 커버를 넣으면 네이버가 숨은 <img class="se-title-cover-exception-image">를 심고
+    # 블라이가 그것을 '히든'으로 센다 — 배경은 비어 있어야 한다.
+    assert "background" not in title or title["background"] is None
+
+
+def test_publish_document_skips_url_only_image() -> None:
+    payload = to_publish_document(
+        doc({"@ctype": "image", "id": "h1", "src": "https://postfiles.pstatic.net/x.png", "hiddenImage": True}),
+        uploads={},
+        signs={},
+    )
+    assert [c["@ctype"] for c in payload["document"]["components"]] == ["documentTitle"]
+    assert payload["warnings"]["urlImages"] == ["https://postfiles.pstatic.net/x.png"]
 
 
 def test_publish_document_collage() -> None:
@@ -184,28 +197,30 @@ def test_publish_document_dummy_slide() -> None:
 
 
 def test_publish_document_hidden_strip() -> None:
-    payload = to_publish_document(
-        doc(
-            {
-                "@ctype": "image",
-                "id": "h1",
-                "src": "https://blogfiles.pstatic.net/a.png?type=w1",
-                "hiddenImage": True,
-                "width": 100,
-                "height": 100,
-            },
-            {
-                "@ctype": "image",
-                "id": "h2",
-                "src": "https://blogfiles.pstatic.net/b.png?type=w1",
-                "hiddenImage": True,
-                "width": 100,
-                "height": 200,
-            },
-        ),
-        uploads={},
-        signs={},
+    # 주소만 있는 사진은 기본으로 빼고, 켤 때(allow_url_images=True)만 묶어서 싣는다.
+    components = (
+        {
+            "@ctype": "image",
+            "id": "h1",
+            "src": "https://blogfiles.pstatic.net/a.png?type=w1",
+            "hiddenImage": True,
+            "width": 100,
+            "height": 100,
+        },
+        {
+            "@ctype": "image",
+            "id": "h2",
+            "src": "https://blogfiles.pstatic.net/b.png?type=w1",
+            "hiddenImage": True,
+            "width": 100,
+            "height": 200,
+        },
     )
+    dropped = to_publish_document(doc(*components), uploads={}, signs={})
+    assert [c["@ctype"] for c in dropped["document"]["components"]] == ["documentTitle"]
+    assert dropped["warnings"]["urlImages"]
+
+    payload = to_publish_document(doc(*components), uploads={}, signs={}, allow_url_images=True)
     strip = payload["document"]["components"][1]
     assert strip["@ctype"] == "imageStrip"
     assert len(strip["images"]) == 2

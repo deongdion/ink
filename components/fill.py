@@ -764,11 +764,14 @@ def place_inline_links(
 
 
 def with_represent_image(document: dict[str, Any], image_id: str | None = None) -> dict[str, Any]:
-    """대표 이미지와 제목 배경을 정한다.
+    """대표 이미지를 정한다.
 
-    썸네일 문구를 얹은 이미지가 있으면 그것이 **무조건** 대표다. 제목 배경에는
-    그 다음 이미지가 들어간다 — 글자가 박힌 정사각을 배너로 늘리면 문구가 잘린다.
+    썸네일 문구를 얹은 이미지가 있으면 그것이 **무조건** 대표다.
     링크 줄에 딸린 고정 사진은 후보에서 뺀다.
+
+    제목 배경(커버)은 만들지 않는다 — 네이버가 제목 컴포넌트에 숨은 사진
+    (``se-title-cover-exception-image``)을 심고, 블라이가 그것을 '히든'으로 센다
+    (2026-12-17 실측). 그래서 예전에 배경으로 쓰던 '그 다음 이미지'도 본문 사진으로만 둔다.
     """
     components_in = document.get("components") or []
     images = [
@@ -799,24 +802,13 @@ def with_represent_image(document: dict[str, Any], image_id: str | None = None) 
         }
 
     target_id = target.get("id")
-    banner = next((item for item in images if item.get("id") != target_id), None)
 
     components = []
     for component in components_in:
         if component.get("@ctype") == "image":
             component = {**component, "represent": component.get("id") == target_id}
-        elif component.get("@ctype") == "documentTitle":
-            if banner is None:
-                component = {**component, "background": None}
-            else:
-                background = component.get("background") or {}
-                component = {
-                    **component,
-                    "background": {
-                        "image": {**banner, "represent": False},
-                        "point": background.get("point") or {"x": 50, "y": 50},
-                    },
-                }
+        elif component.get("@ctype") == "documentTitle" and component.get("background"):
+            component = {**component, "background": None}
         components.append(component)
 
     return {**document, "components": components}

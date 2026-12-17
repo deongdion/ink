@@ -273,7 +273,7 @@ def test_theme_applied_by_default() -> None:
     assert "style" not in node
 
 
-def test_with_represent_image_banner() -> None:
+def test_with_represent_image_no_title_cover() -> None:
     document = {
         "components": [
             {"@ctype": "documentTitle", "title": [blocks.paragraph("SE-t", "제목")], "background": None},
@@ -283,8 +283,8 @@ def test_with_represent_image_banner() -> None:
     }
     out = with_represent_image(document)
     assert out["components"][1]["represent"] is True
-    assert out["components"][0]["background"]["image"]["src"] == "b.png"
-    assert out["components"][0]["background"]["image"]["represent"] is False
+    # 제목 배경은 만들지 않는다 — 숨은 이미지(히든)가 생긴다
+    assert out["components"][0]["background"] is None
 
 
 def test_with_represent_image_no_images_clears_banner() -> None:
