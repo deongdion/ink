@@ -217,7 +217,10 @@ test("POST /tokens — 원문 1회, D1 엔 해시만", async () => {
   assert.equal(rows[0].revoked, null);
   assert.notEqual(rows[0].hash, issued.token);
   assert.ok(!JSON.stringify(rows).includes(issued.token));
-  assert.deepEqual(Object.keys(rows[0]).sort(), ["created", "device", "hash", "id", "revoked", "used", "user"]);
+  assert.deepEqual(Object.keys(rows[0]).sort(), ["blog", "created", "device", "hash", "id", "nick", "revoked", "role", "used", "user"]);
+  assert.equal(rows[0].role, "agent");
+  assert.equal(rows[0].blog, null);
+  assert.equal(rows[0].nick, "");
 
   const users = db.prepare("SELECT * FROM users").all();
   assert.equal(users.length, 1);
@@ -283,7 +286,7 @@ test("DELETE /tokens/:id — 즉시 폐기, 폐기된 토큰은 401", async () =
 test("기기 토큰은 만료가 없다 — tokens 스키마에 expires 없음", () => {
   const { db } = setup();
   const columns = db.prepare("PRAGMA table_info(tokens)").all().map((row) => row.name);
-  assert.deepEqual(columns.sort(), ["created", "device", "hash", "id", "revoked", "used", "user"]);
+  assert.deepEqual(columns.sort(), ["blog", "created", "device", "hash", "id", "nick", "revoked", "role", "used", "user"]);
   assert.ok(!columns.includes("expires"));
 });
 
@@ -418,6 +421,7 @@ test("GET /session — 복호화 반환, ?meta=1 은 메타만", async () => {
   const full = await call(env, "GET", "/session", { token: issued.token });
   assert.equal(full.status, 200);
   assert.equal(full.data.ok, true);
+  assert.equal(full.data.source, "cache");
   assert.equal(full.data.valid, true);
   assert.deepEqual(full.data.names, ["NID_AUT", "NID_SES"]);
   assert.equal(full.data.state.cookies.length, 2);
@@ -428,6 +432,7 @@ test("GET /session — 복호화 반환, ?meta=1 은 메타만", async () => {
   const meta = await call(env, "GET", "/session?meta=1", { token: issued.token });
   assert.equal(meta.status, 200);
   assert.equal(meta.data.meta, true);
+  assert.equal(meta.data.source, "cache");
   assert.equal(meta.data.valid, true);
   assert.deepEqual(meta.data.names, ["NID_AUT", "NID_SES"]);
   assert.equal(meta.data.blog, "default");
@@ -541,4 +546,357 @@ test("GET /download — ink.zip 을 application/zip 첨부로 내려준다", asy
   assert.match(names, /background\.js/);
   assert.match(names, /connect\.js/);
   assert.ok(!/README\.md/.test(names));
+});
+
+// ---------------------------------------------------------------------------
+// v0.4.0 — 디바이스 플로우: /start · /code · /poll · /pair/claim · refresh
+// ---------------------------------------------------------------------------
+
+function entry(overrides = {}) {
+  return {
+    schema: 1,
+    captured: new Date().toISOString(),
+    cookies: jar().cookies,
+    blog: "myblog",
+    nick: "지원",
+    device: "chrome",
+    ...overrides,
+  };
+}
+
+async function begin(env, overrides = {}, ip = "10.0.0.1") {
+  return call(env, "POST", "/start", { body: entry(overrides), headers: { "CF-Connecting-IP": ip } });
+}
+
+test("POST /start — 확장 등록: 세션 저장 + 확장 토큰 + 6자리 코드, 해시만 저장", async () => {
+  const { env, db } = setup();
+  const answer = await begin(env, {}, "10.0.1.1");
+  assert.equal(answer.status, 200, JSON.stringify(answer.data));
+  const data = answer.data;
+  assert.equal(data.ok, true);
+  assert.match(data.code, /^\d{6}$/);
+  assert.ok(data.token.length >= 40);
+  assert.equal(data.blog, "myblog");
+  assert.equal(data.nick, "지원");
+  assert.equal(data.user, "myblog"); // 감지된 블로그 아이디가 계정 키 — 임의의 account2 같은 이름을 만들지 않는다
+  assert.equal(data.device, "chrome");
+  assert.equal(data.valid, true);
+  assert.deepEqual(data.names, ["NID_AUT", "NID_SES"]);
+  const span = Date.parse(data.expires) - Date.parse(data.created);
+  assert.equal(span, 300000);
+  assert.ok(!answer.text.includes("secretaut") && !answer.text.includes("secretses"));
+
+  const tokens = db.prepare("SELECT * FROM tokens").all();
+  assert.equal(tokens.length, 1);
+  assert.equal(tokens[0].role, "extension");
+  assert.equal(tokens[0].blog, "myblog");
+  assert.equal(tokens[0].nick, "지원");
+  assert.equal(tokens[0].hash, await hash(data.token));
+  assert.ok(!JSON.stringify(tokens).includes(data.token));
+
+  const sessions = db.prepare("SELECT * FROM sessions").all();
+  assert.equal(sessions.length, 1);
+  assert.equal(sessions[0].user, "myblog");
+  assert.equal(sessions[0].blog, "myblog");
+  assert.equal(sessions[0].nick, "지원");
+  assert.ok(!JSON.stringify(sessions).includes("secretaut"));
+  assert.ok(!JSON.stringify(sessions).includes("secretses"));
+
+  const codes = db.prepare("SELECT * FROM codes").all();
+  assert.equal(codes.length, 1);
+  assert.equal(codes[0].code, data.code);
+  assert.equal(codes[0].blog, "myblog");
+  assert.equal(codes[0].nick, "지원");
+  assert.equal(codes[0].used, null);
+
+  // 바로 GET /session 으로 읽힌다
+  const read = await call(env, "GET", "/session", { token: data.token });
+  assert.equal(read.status, 200);
+  assert.equal(read.data.source, "cache");
+  assert.equal(read.data.blog, "myblog");
+  assert.equal(read.data.nick, "지원");
+  assert.equal(read.data.state.cookies.find((c) => c.name === "NID_AUT").value, "secretaut");
+});
+
+test("POST /start — 블로그 아이디를 못 찾으면 무작위 내부 id + default 블로그", async () => {
+  const { env, db } = setup();
+  const answer = await begin(env, { blog: "", nick: "" }, "10.0.1.2");
+  assert.equal(answer.status, 200, JSON.stringify(answer.data));
+  assert.equal(answer.data.blog, "");
+  assert.equal(answer.data.nick, "");
+  assert.match(answer.data.user, /^acct-[0-9a-f]{12}$/);
+  assert.notEqual(answer.data.user, "account2");
+  const session = db.prepare("SELECT * FROM sessions").get();
+  assert.equal(session.user, answer.data.user);
+  assert.equal(session.blog, "default");
+  const token = db.prepare("SELECT * FROM tokens").get();
+  assert.equal(token.user, answer.data.user);
+  assert.equal(token.blog, null);
+});
+
+test("POST /start — 쿠키가 없거나 만료·부족하면 400", async () => {
+  const { env, db } = setup();
+  const none = await call(env, "POST", "/start", { body: entry({ cookies: [] }), headers: { "CF-Connecting-IP": "10.0.1.3" } });
+  assert.equal(none.status, 400);
+  assert.equal(none.data.code, "corrupt");
+
+  const one = jar();
+  one.cookies.pop();
+  const absent = await call(env, "POST", "/start", { body: entry({ cookies: one.cookies }), headers: { "CF-Connecting-IP": "10.0.1.3" } });
+  assert.equal(absent.status, 400);
+  assert.match(absent.data.error, /NID_SES/);
+
+  const old = jar();
+  old.cookies[0].expirationDate = Math.floor(Date.now() / 1000) - 5;
+  const expired = await call(env, "POST", "/start", { body: entry({ cookies: old.cookies }), headers: { "CF-Connecting-IP": "10.0.1.3" } });
+  assert.equal(expired.status, 400);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM tokens").get().n, 0);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM sessions").get().n, 0);
+});
+
+test("POST /start — IP 당 1분 10회 제한(429)", async () => {
+  const { env } = setup();
+  const ip = "10.0.1.4";
+  for (let i = 0; i < 10; i += 1) {
+    const ok = await begin(env, {}, ip);
+    assert.equal(ok.status, 200, JSON.stringify(ok.data));
+  }
+  const blocked = await begin(env, {}, ip);
+  assert.equal(blocked.status, 429);
+  assert.equal(blocked.data.code, "limit");
+  const other = await begin(env, {}, "10.0.1.5");
+  assert.equal(other.status, 200);
+});
+
+test("POST /code — 확장 토큰으로 새 6자리 코드, 에이전트 토큰은 403", async () => {
+  const { env, db } = setup();
+  const first = await begin(env, {}, "10.0.2.1");
+  const ext = first.data.token;
+
+  const renewed = await call(env, "POST", "/code", { token: ext });
+  assert.equal(renewed.status, 200, JSON.stringify(renewed.data));
+  assert.match(renewed.data.code, /^\d{6}$/);
+  assert.equal(renewed.data.blog, "myblog");
+  assert.equal(renewed.data.nick, "지원");
+  assert.equal(renewed.data.user, "myblog");
+  const span = Date.parse(renewed.data.expires) - Date.parse(renewed.data.created);
+  assert.equal(span, 300000);
+
+  // 이전 코드는 정리되고 새 코드만 남는다
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM codes").get().n, 1);
+
+  // 에이전트가 새 코드를 클레임 → 별도 에이전트 토큰
+  const claimed = await call(env, "POST", "/pair/claim", { body: { code: renewed.data.code, device: "agent" }, headers: { "CF-Connecting-IP": "10.0.2.9" } });
+  assert.equal(claimed.status, 200, JSON.stringify(claimed.data));
+  assert.equal(claimed.data.role, "agent");
+  assert.equal(claimed.data.blog, "myblog");
+  assert.equal(claimed.data.nick, "지원");
+  assert.equal(claimed.data.user, "myblog");
+  assert.equal(claimed.data.device, "agent");
+  assert.notEqual(claimed.data.token, ext);
+
+  // 에이전트 토큰으로는 /code 403
+  const denied = await call(env, "POST", "/code", { token: claimed.data.token });
+  assert.equal(denied.status, 403);
+  assert.equal(denied.data.code, "forbidden");
+  // 토큰 없음 401
+  const none = await call(env, "POST", "/code", {});
+  assert.equal(none.status, 401);
+  // 폐기된 확장 토큰 401
+  await call(env, "DELETE", `/tokens/${db.prepare("SELECT id FROM tokens WHERE role = 'extension'").get().id}`, { admin: ADMIN });
+  const revoked = await call(env, "POST", "/code", { token: ext });
+  assert.equal(revoked.status, 401);
+});
+
+test("POST /pair/claim — 확장이 만든 코드: 미사용 400 · 만료 400 · 재사용 400 · 없는 코드 400", async () => {
+  const { env, db } = setup();
+  const begun = await begin(env, {}, "10.0.2.2");
+  const code = begun.data.code;
+
+  const wrong = await call(env, "POST", "/pair/claim", { body: { code: "000000" }, headers: { "CF-Connecting-IP": "10.0.2.21" } });
+  assert.equal(wrong.status, 400);
+  assert.equal(wrong.data.code, "pair");
+
+  const claimed = await call(env, "POST", "/pair/claim", { body: { code }, headers: { "CF-Connecting-IP": "10.0.2.22" } });
+  assert.equal(claimed.status, 200, JSON.stringify(claimed.data));
+  assert.equal(claimed.data.role, "agent");
+  assert.equal(claimed.data.blog, "myblog");
+  assert.equal(claimed.data.nick, "지원");
+  assert.equal(claimed.data.device, "chrome"); // 기기 이름을 안 넘기면 확장이 알려 준 기기 이름을 쓴다
+  assert.ok(db.prepare("SELECT used FROM codes WHERE code = ?").get(code).used);
+
+  const replay = await call(env, "POST", "/pair/claim", { body: { code }, headers: { "CF-Connecting-IP": "10.0.2.23" } });
+  assert.equal(replay.status, 400);
+  assert.equal(replay.data.code, "pair");
+
+  // 만료
+  const later = await call(env, "POST", "/code", { token: begun.data.token });
+  db.prepare("UPDATE codes SET expires = ? WHERE code = ?").run(new Date(Date.now() - 1000).toISOString(), later.data.code);
+  const late = await call(env, "POST", "/pair/claim", { body: { code: later.data.code }, headers: { "CF-Connecting-IP": "10.0.2.24" } });
+  assert.equal(late.status, 400);
+  assert.equal(late.data.code, "pair");
+
+  // 잘못된 모양
+  const shape = await call(env, "POST", "/pair/claim", { body: { code: "abc" }, headers: { "CF-Connecting-IP": "10.0.2.25" } });
+  assert.equal(shape.status, 400);
+});
+
+test("POST /pair — user 는 선택 사항(비워도 무작위 계정으로 코드 발급)", async () => {
+  const { env } = setup();
+  const answer = await call(env, "POST", "/pair", { admin: ADMIN, body: { device: "chrome" } });
+  assert.equal(answer.status, 200, JSON.stringify(answer.data));
+  assert.match(answer.data.code, /^\d{6}$/);
+  assert.match(answer.data.user, /^acct-[0-9a-f]{12}$/);
+  assert.equal(answer.data.device, "chrome");
+  assert.equal(answer.data.blog, "");
+  assert.equal(answer.data.nick, "");
+
+  const claimed = await call(env, "POST", "/pair/claim", { body: { code: answer.data.code }, headers: { "CF-Connecting-IP": "10.0.3.1" } });
+  assert.equal(claimed.status, 200, JSON.stringify(claimed.data));
+  assert.equal(claimed.data.user, answer.data.user);
+  assert.equal(claimed.data.blog, "");
+  assert.equal(claimed.data.nick, "");
+});
+
+test("GET /tokens — 실제 감지된 blog·nick·role 이 보인다", async () => {
+  const { env } = setup();
+  const begun = await begin(env, {}, "10.0.3.2");
+  await call(env, "POST", "/pair/claim", { body: { code: begun.data.code, device: "agent" }, headers: { "CF-Connecting-IP": "10.0.3.3" } });
+
+  const listed = await call(env, "GET", "/tokens", { admin: ADMIN });
+  assert.equal(listed.status, 200);
+  assert.equal(listed.data.tokens.length, 2);
+  const roles = listed.data.tokens.map((row) => row.role).sort();
+  assert.deepEqual(roles, ["agent", "extension"]);
+  for (const row of listed.data.tokens) {
+    assert.equal(row.user, "myblog");
+    assert.equal(row.blog, "myblog");
+    assert.equal(row.nick, "지원");
+    assert.ok(!("hash" in row));
+  }
+  assert.ok(!listed.text.includes(begun.data.token));
+});
+
+test("PUT /session — blog·nick 갱신이 토큰 목록에도 남고 want 를 비운다", async () => {
+  const { env, db } = setup();
+  const begun = await begin(env, {}, "10.0.3.4");
+  db.prepare("UPDATE users SET want = ? WHERE id = ?").run(new Date().toISOString(), "myblog");
+  const put = await call(env, "PUT", "/session", {
+    token: begun.data.token,
+    body: { ...jar(), blog: "myblog", nick: "새닉" },
+  });
+  assert.equal(put.status, 200, JSON.stringify(put.data));
+  assert.equal(put.data.nick, "새닉");
+  const row = db.prepare("SELECT blog, nick FROM tokens WHERE role = 'extension'").get();
+  assert.equal(row.blog, "myblog");
+  assert.equal(row.nick, "새닉");
+  assert.equal(db.prepare("SELECT want FROM users WHERE id = ?").get("myblog").want, null);
+  const session = db.prepare("SELECT nick FROM sessions WHERE user = ?").get("myblog");
+  assert.equal(session.nick, "새닉");
+});
+
+test("GET /poll — 확장 토큰만 want 를 본다 · 에이전트 토큰 403 · 없음 401", async () => {
+  const { env } = setup();
+  const begun = await begin(env, {}, "10.0.4.1");
+  const claimed = await call(env, "POST", "/pair/claim", { body: { code: begun.data.code, device: "agent" }, headers: { "CF-Connecting-IP": "10.0.4.2" } });
+
+  const quiet = await call(env, "GET", "/poll", { token: begun.data.token });
+  assert.equal(quiet.status, 200);
+  assert.deepEqual(quiet.data, { ok: true, want: false });
+
+  const agent = await call(env, "GET", "/poll", { token: claimed.data.token });
+  assert.equal(agent.status, 403);
+  const none = await call(env, "GET", "/poll", {});
+  assert.equal(none.status, 401);
+});
+
+test("GET /session?refresh=1 — 확장이 그 사이 올리면 source live 로 최신 쿠키", async () => {
+  const { env } = setup({ REFRESH_WAIT_MS: 2000, REFRESH_TICK_MS: 40 });
+  const begun = await begin(env, {}, "10.0.5.1");
+  const claimed = await call(env, "POST", "/pair/claim", { body: { code: begun.data.code, device: "agent" }, headers: { "CF-Connecting-IP": "10.0.5.2" } });
+  const agent = claimed.data.token;
+  const ext = begun.data.token;
+
+  const pending = call(env, "GET", "/session?refresh=1", { token: agent });
+  await new Promise((resolve) => setTimeout(resolve, 150));
+
+  // 에이전트의 refresh 요청이 want 를 세운다 — 확장의 /poll 이 본다
+  const polled = await call(env, "GET", "/poll", { token: ext });
+  assert.equal(polled.data.want, true);
+
+  // 확장이 최신 쿠키를 올린다
+  const fresh = jar();
+  fresh.cookies[0].value = "liveaut";
+  fresh.cookies[1].value = "liveses";
+  const put = await call(env, "PUT", "/session", { token: ext, body: { ...fresh, blog: "myblog", nick: "지원" } });
+  assert.equal(put.status, 200);
+
+  const answer = await pending;
+  assert.equal(answer.status, 200, JSON.stringify(answer.data));
+  assert.equal(answer.data.source, "live");
+  assert.equal(answer.data.blog, "myblog");
+  assert.equal(answer.data.state.cookies.find((c) => c.name === "NID_AUT").value, "liveaut");
+  assert.equal(answer.data.state.cookies.find((c) => c.name === "NID_SES").value, "liveses");
+  assert.ok(answer.text.includes("liveses")); // 응답에는 토큰이 아니라 복호화한 세션이 실린다
+  assert.ok(!answer.text.includes(ext));
+
+  const after = await call(env, "GET", "/poll", { token: ext });
+  assert.equal(after.data.want, false);
+});
+
+test("GET /session?refresh=1 — 확장이 응답 안 하면 캐시로 폴백(source cache), 에러 아님", async () => {
+  const { env } = setup({ REFRESH_WAIT_MS: 200, REFRESH_TICK_MS: 30 });
+  const begun = await begin(env, {}, "10.0.6.1");
+  const claimed = await call(env, "POST", "/pair/claim", { body: { code: begun.data.code, device: "agent" }, headers: { "CF-Connecting-IP": "10.0.6.2" } });
+
+  const answer = await call(env, "GET", "/session?refresh=1", { token: claimed.data.token });
+  assert.equal(answer.status, 200, JSON.stringify(answer.data));
+  assert.equal(answer.data.source, "cache");
+  assert.equal(answer.data.blog, "myblog");
+  assert.equal(answer.data.state.cookies.find((c) => c.name === "NID_AUT").value, "secretaut");
+
+  // want 는 확장이 나중에 깨어날 때까지 남아 있다고 알려 준다
+  const polled = await call(env, "GET", "/poll", { token: begun.data.token });
+  assert.equal(polled.data.want, true);
+
+  // 확장이 깨어나 올리면 비워진다
+  await call(env, "PUT", "/session", { token: begun.data.token, body: { ...jar(), blog: "myblog", nick: "지원" } });
+  const cleared = await call(env, "GET", "/poll", { token: begun.data.token });
+  assert.equal(cleared.data.want, false);
+});
+
+test("GET /session?refresh=1 — 저장된 세션이 하나도 없을 때만 404", async () => {
+  const { env, db } = setup({ REFRESH_WAIT_MS: 100, REFRESH_TICK_MS: 20 });
+  const issued = await issue(env, { user: "nobody", device: "agent" });
+  const answer = await call(env, "GET", "/session?refresh=1", { token: issued.token });
+  assert.equal(answer.status, 404);
+  assert.equal(answer.data.code, "missing");
+  assert.ok(db.prepare("SELECT want FROM users WHERE id = ?").get("nobody").want);
+});
+
+test("관리자 토큰으로 남의 세션을 읽는 경로(GET /session?user=)는 없다", async () => {
+  const { env } = setup();
+  const begun = await begin(env, {}, "10.0.7.1");
+  const admin = await call(env, "GET", "/session?user=myblog", { admin: ADMIN });
+  assert.equal(admin.status, 401);
+  assert.equal(admin.data.code, "denied");
+  assert.ok(!admin.text.includes("secretaut"));
+
+  // 다른 계정의 기기 토큰도 user= 를 넘겨도 자기 것만 본다
+  const other = await call(env, "POST", "/tokens", { admin: ADMIN, body: { user: "second", device: "agent" } });
+  const peek = await call(env, "GET", "/session?user=myblog", { token: other.data.token });
+  assert.equal(peek.status, 404);
+  assert.ok(!peek.text.includes("secretaut"));
+  const own = await call(env, "GET", "/session", { token: begun.data.token });
+  assert.equal(own.status, 200);
+});
+
+test("스키마 — users.want · sessions.nick · tokens(role, blog, nick) · codes(blog, nick)", () => {
+  const { db } = setup();
+  const users = db.prepare("PRAGMA table_info(users)").all().map((row) => row.name);
+  assert.deepEqual(users.sort(), ["created", "id", "label", "want"]);
+  const sessions = db.prepare("PRAGMA table_info(sessions)").all().map((row) => row.name);
+  assert.ok(sessions.includes("nick"));
+  const codes = db.prepare("PRAGMA table_info(codes)").all().map((row) => row.name);
+  assert.deepEqual(codes.sort(), ["blog", "code", "device", "expires", "nick", "used", "user"]);
 });

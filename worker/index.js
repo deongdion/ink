@@ -14,13 +14,18 @@
 //   * 6자리 페어링 코드만 5분 TTL · 1회용이다.
 //   * 쿠키는 NID_AUT · NID_SES 만 골라 AES-GCM 으로 암호화해 저장하고 평문을 응답·로그에 남기지 않는다.
 //   * 기기 토큰은 SHA-256 해시만 D1 에 저장하고, 비교는 상수 시간으로 한다.
+//   * 관리자 토큰으로 남의 세션을 읽는 경로(GET /session?user=)는 두지 않는다.
+//     세션은 그 계정의 기기 토큰(Bearer)으로만 읽는다.
 
 const COOKIES = ["NID_AUT", "NID_SES"];
 const DOMAINS = [".naver.com", "naver.com"];
 const PAIR = 300000; // 5분
 const BODY = 8192; // 요청 본문 최대 바이트
 const WINDOW = 60000; // rate-limit 창
-const MAXTRY = 10; // 창 안에서 실패 허용 횟수
+const MAXTRY = 10; // /pair/claim — 창 안에서 실패 허용 횟수
+const START = 10; // /start — 창 안에서 허용 횟수(IP 당)
+const WAIT = 8000; // /session?refresh=1 최대 대기
+const TICK = 1000; // refresh 확인 간격
 const FALLBACK = "https://github.com/deongdion/ink/archive/refs/heads/main.zip";
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$/;
 
@@ -73,6 +78,10 @@ function bearer(request) {
 
 function stamp(moment = Date.now()) {
   return new Date(moment).toISOString();
+}
+
+function wait(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function hex(buffer) {
@@ -140,6 +149,17 @@ function name(value) {
   if (typeof value !== "string") return "";
   const text = value.trim();
   return NAME.test(text) ? text : "";
+}
+
+// 닉네임은 한글·기호가 올 수 있다 — 제어문자만 걷어내고 64자로 자른다.
+function nick(value) {
+  if (typeof value !== "string") return "";
+  return value.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 64);
+}
+
+// 계정 키 — 감지된 블로그 아이디가 있으면 그것, 없으면 무작위 내부 id(acct-…).
+function account(asked) {
+  return asked || "acct-" + hex(bytes(6));
 }
 
 async function aes(env) {
@@ -245,7 +265,7 @@ async function allow(request, env) {
   if (!value) throw new Fault(401, "denied", "기기 토큰이 필요합니다");
   const fingerprint = await hash(value);
   const row = await env.DB.prepare(
-    "SELECT id, user, device, hash, created, used, revoked FROM tokens WHERE hash = ?"
+    "SELECT id, user, device, hash, role, blog, nick, created, used, revoked FROM tokens WHERE hash = ?"
   ).bind(fingerprint).first();
   if (!row || !(await same(fingerprint, row.hash))) {
     throw new Fault(401, "denied", "기기 토큰이 맞지 않습니다");
@@ -258,20 +278,20 @@ function address(request) {
   return String(request.headers.get("CF-Connecting-IP") || "local");
 }
 
-function count(ip, moment) {
-  const entry = misses.get(ip);
+function count(key, moment) {
+  const entry = misses.get(key);
   if (!entry || moment - entry.start > WINDOW) return 0;
   return entry.fail;
 }
 
-function miss(ip, moment) {
-  const entry = misses.get(ip);
-  if (!entry || moment - entry.start > WINDOW) misses.set(ip, { start: moment, fail: 1 });
+function miss(key, moment) {
+  const entry = misses.get(key);
+  if (!entry || moment - entry.start > WINDOW) misses.set(key, { start: moment, fail: 1 });
   else entry.fail += 1;
 }
 
-function clear(ip) {
-  misses.delete(ip);
+function clear(key) {
+  misses.delete(key);
 }
 
 async function user(env, id, label, moment) {
@@ -280,8 +300,128 @@ async function user(env, id, label, moment) {
   ).bind(id, label, moment).run();
 }
 
+// 6자리 코드 한 장 — 끝난 코드와 이 계정의 이전 코드는 치우고 겹치지 않게 다시 뽑는다.
+async function mint(env, who, device, blog, at, moment) {
+  await env.DB.prepare("DELETE FROM codes WHERE expires <= ? OR used IS NOT NULL OR user = ?")
+    .bind(stamp(moment), who).run();
+  const until = stamp(moment + PAIR);
+  for (let i = 0; i < 8; i += 1) {
+    const digits = code();
+    try {
+      await env.DB.prepare(
+        "INSERT INTO codes (code, user, device, blog, nick, expires, used) VALUES (?, ?, ?, ?, ?, ?, NULL)"
+      ).bind(digits, who, device, blog || null, at || "", until).run();
+      return { digits, until };
+    } catch (error) {
+      // 같은 6자리가 이미 있으면 다시 뽑는다
+    }
+  }
+  throw new Fault(503, "failed", "페어링 코드를 만들지 못했습니다 — 다시 시도해 주세요");
+}
+
+// 기기 토큰 — 원문은 지금 한 번만 돌려주고 D1 에는 해시만 남긴다.
+async function mintoken(env, who, device, role, blog, at, moment) {
+  const secret = token();
+  const id = hex(bytes(8));
+  await env.DB.prepare(
+    "INSERT INTO tokens (id, user, device, hash, role, blog, nick, created, used, revoked) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)"
+  ).bind(id, who, device, await hash(secret), role, blog || null, at || "", stamp(moment)).run();
+  return { id, token: secret };
+}
+
+// 같은 계정·블로그의 세션을 덮어쓴다.
+async function save(env, who, blog, device, at, cookies, moment) {
+  const info = brief(cookies);
+  const sealed = await seal(JSON.stringify({ cookies, origins: [] }), env);
+  const updated = stamp(moment);
+  await env.DB.prepare(
+    "INSERT INTO sessions (user, blog, device, nick, blob, iv, valid, names, expires, updated) " +
+      "VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?) " +
+      "ON CONFLICT(user, blog) DO UPDATE SET device = excluded.device, " +
+      "nick = CASE WHEN excluded.nick != '' THEN excluded.nick ELSE sessions.nick END, " +
+      "blob = excluded.blob, iv = excluded.iv, valid = excluded.valid, " +
+      "names = excluded.names, expires = excluded.expires, updated = excluded.updated"
+  ).bind(who, blog, device, at, sealed.blob, sealed.iv, info.names.join(","), info.expires, updated).run();
+  return { info, updated };
+}
+
 // ---------------------------------------------------------------------------
-// 관리자 — 토큰 · 페어링 코드
+// 확장 — 연결(/start) · 새 코드(/code) · 강제 동기화 확인(/poll)
+// ---------------------------------------------------------------------------
+
+async function start(request, env) {
+  const ip = "start:" + address(request);
+  const moment = Date.now();
+  if (count(ip, moment) >= START) {
+    throw new Fault(429, "limit", "시도가 너무 많습니다 — 잠시 뒤 다시 시도해 주세요");
+  }
+  miss(ip, moment);
+  const body = await payload(request);
+  const cookies = pick(body.cookies, moment / 1000);
+  if (!cookies) throw new Fault(400, "corrupt", "cookies 목록이 필요합니다");
+  const absent = COOKIES.filter((item) => !cookies.some((cookie) => cookie.name === item));
+  if (absent.length) throw new Fault(400, "corrupt", `로그인 쿠키가 빠졌습니다: ${absent.join(", ")}`);
+  const what = body.device === undefined ? "chrome" : name(body.device);
+  if (!what) throw new Fault(400, "corrupt", "device 값이 올바르지 않습니다");
+  const asked = name(body.blog);
+  const who = account(asked);
+  const book = asked || "default";
+  const at = nick(body.nick);
+  await user(env, who, at || who, stamp(moment));
+  const { info, updated } = await save(env, who, book, what, at, cookies, moment);
+  const issued = await mintoken(env, who, what, "extension", asked, at, moment);
+  const pair = await mint(env, who, what, asked, at, moment);
+  return json({
+    ok: true,
+    token: issued.token,
+    code: pair.digits,
+    blog: asked || "",
+    nick: at,
+    user: who,
+    device: what,
+    created: updated,
+    expires: pair.until,
+    saved: updated,
+    valid: info.valid,
+    names: info.names,
+    loginExpires: info.expires,
+  });
+}
+
+async function reissue(request, env) {
+  const who = await allow(request, env);
+  if (who.role !== "extension") {
+    throw new Fault(403, "forbidden", "확장 토큰만 새 코드를 발급할 수 있습니다");
+  }
+  await touch(env, who);
+  const moment = Date.now();
+  const book = name(who.blog);
+  const at = nick(who.nick || "");
+  const pair = await mint(env, who.user, who.device, book || null, at, moment);
+  return json({
+    ok: true,
+    code: pair.digits,
+    blog: book || "",
+    nick: at,
+    user: who.user,
+    device: who.device,
+    created: stamp(moment),
+    expires: pair.until,
+  });
+}
+
+async function poll(request, env) {
+  const who = await allow(request, env);
+  if (who.role !== "extension") {
+    throw new Fault(403, "forbidden", "확장 토큰만 동기화 요청을 볼 수 있습니다");
+  }
+  const row = await env.DB.prepare("SELECT want FROM users WHERE id = ?").bind(who.user).first();
+  return json({ ok: true, want: Boolean(row && row.want) });
+}
+
+// ---------------------------------------------------------------------------
+// 관리자 — 토큰 · 페어링 코드 (하위 호환)
 // ---------------------------------------------------------------------------
 
 async function issue(request, env) {
@@ -291,15 +431,25 @@ async function issue(request, env) {
   if (!who) throw new Fault(400, "corrupt", "user 가 필요합니다(영문·숫자·._@- 1~64자)");
   const what = body.device === undefined ? "default" : name(body.device);
   if (!what) throw new Fault(400, "corrupt", "device 값이 올바르지 않습니다");
-  const label = typeof body.label === "string" ? body.label.slice(0, 128) : who;
-  const moment = stamp();
-  await user(env, who, label, moment);
-  const secret = token();
-  const id = hex(bytes(8));
-  await env.DB.prepare(
-    "INSERT INTO tokens (id, user, device, hash, created, used, revoked) VALUES (?, ?, ?, ?, ?, NULL, NULL)"
-  ).bind(id, who, what, await hash(secret), moment).run();
-  return json({ ok: true, id, user: who, device: what, created: moment, token: secret });
+  const role = body.role === "extension" ? "extension" : "agent";
+  const book = name(body.blog);
+  const at = nick(body.nick);
+  const label = typeof body.label === "string" ? body.label.slice(0, 128) : (at || who);
+  const moment = Date.now();
+  const created = stamp(moment);
+  await user(env, who, label, created);
+  const issued = await mintoken(env, who, what, role, book, at, moment);
+  return json({
+    ok: true,
+    id: issued.id,
+    user: who,
+    device: what,
+    role,
+    blog: book || "",
+    nick: at,
+    created,
+    token: issued.token,
+  });
 }
 
 async function listing(request, env, query) {
@@ -307,10 +457,10 @@ async function listing(request, env, query) {
   const who = query.get("user");
   const statement = who
     ? env.DB.prepare(
-        "SELECT id, user, device, created, used, revoked FROM tokens WHERE user = ? ORDER BY created DESC"
+        "SELECT id, user, device, role, blog, nick, created, used, revoked FROM tokens WHERE user = ? ORDER BY created DESC"
       ).bind(who)
     : env.DB.prepare(
-        "SELECT id, user, device, created, used, revoked FROM tokens ORDER BY created DESC"
+        "SELECT id, user, device, role, blog, nick, created, used, revoked FROM tokens ORDER BY created DESC"
       );
   const rows = (await statement.all()).results || [];
   return json({ ok: true, tokens: rows });
@@ -331,31 +481,26 @@ async function revoke(request, env, id) {
 async function pair(request, env) {
   await guard(request, env);
   const body = await payload(request);
-  const who = name(body.user);
-  if (!who) throw new Fault(400, "corrupt", "user 가 필요합니다(영문·숫자·._@- 1~64자)");
+  const asked = name(body.user);
+  const who = account(asked);
   const what = body.device === undefined ? "default" : name(body.device);
   if (!what) throw new Fault(400, "corrupt", "device 값이 올바르지 않습니다");
-  const label = typeof body.label === "string" ? body.label.slice(0, 128) : who;
+  const book = name(body.blog);
+  const at = nick(body.nick);
+  const label = typeof body.label === "string" ? body.label.slice(0, 128) : (at || who);
   const moment = Date.now();
   await user(env, who, label, stamp(moment));
-  // 끝난 코드는 치운다 — 같은 6자리를 다시 쓸 수 있게.
-  await env.DB.prepare("DELETE FROM codes WHERE expires <= ? OR used IS NOT NULL")
-    .bind(stamp(moment)).run();
-  const until = stamp(moment + PAIR);
-  let digits = "";
-  for (let i = 0; i < 8 && !digits; i += 1) {
-    const guess = code();
-    try {
-      await env.DB.prepare(
-        "INSERT INTO codes (code, user, device, expires, used) VALUES (?, ?, ?, ?, NULL)"
-      ).bind(guess, who, what, until).run();
-      digits = guess;
-    } catch (error) {
-      digits = "";
-    }
-  }
-  if (!digits) throw new Fault(503, "failed", "페어링 코드를 만들지 못했습니다 — 다시 시도해 주세요");
-  return json({ ok: true, code: digits, user: who, device: what, created: stamp(moment), expires: until });
+  const code = await mint(env, who, what, book || null, at, moment);
+  return json({
+    ok: true,
+    code: code.digits,
+    user: who,
+    device: what,
+    blog: book || "",
+    nick: at,
+    created: stamp(moment),
+    expires: code.until,
+  });
 }
 
 async function claim(request, env) {
@@ -372,7 +517,7 @@ async function claim(request, env) {
   }
   const now = stamp(moment);
   const row = await env.DB.prepare(
-    "SELECT code, user, device, expires, used FROM codes WHERE code = ?"
+    "SELECT code, user, device, blog, nick, expires, used FROM codes WHERE code = ?"
   ).bind(digits).first();
   if (!row || row.used || row.expires <= now) {
     miss(ip, moment);
@@ -387,13 +532,24 @@ async function claim(request, env) {
     throw new Fault(400, "pair", "코드가 맞지 않거나 만료됐어요 — 새 코드를 받아 주세요");
   }
   clear(ip);
-  await user(env, row.user, row.user, now);
-  const secret = token();
-  const id = hex(bytes(8));
-  await env.DB.prepare(
-    "INSERT INTO tokens (id, user, device, hash, created, used, revoked) VALUES (?, ?, ?, ?, ?, NULL, NULL)"
-  ).bind(id, row.user, row.device, await hash(secret), now).run();
-  return json({ ok: true, id, user: row.user, device: row.device, created: now, token: secret });
+  let what = row.device;
+  if (body.device !== undefined) {
+    what = name(body.device);
+    if (!what) throw new Fault(400, "corrupt", "device 값이 올바르지 않습니다");
+  }
+  await user(env, row.user, nick(row.nick || "") || row.user, now);
+  const issued = await mintoken(env, row.user, what, "agent", row.blog, row.nick || "", moment);
+  return json({
+    ok: true,
+    id: issued.id,
+    token: issued.token,
+    user: row.user,
+    device: what,
+    role: "agent",
+    blog: row.blog || "",
+    nick: row.nick || "",
+    created: now,
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -420,20 +576,24 @@ async function store(request, env, query, who) {
     : query.get("blog");
   const blog = asked === null || asked === undefined || asked === "" ? "default" : name(asked);
   if (!blog) throw new Fault(400, "corrupt", "blog 값이 올바르지 않습니다");
-  const info = brief(cookies);
-  const sealed = await seal(JSON.stringify({ cookies, origins: [] }), env);
-  const updated = stamp();
-  await env.DB.prepare(
-    "INSERT INTO sessions (user, blog, device, blob, iv, valid, names, expires, updated) " +
-      "VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?) " +
-      "ON CONFLICT(user, blog) DO UPDATE SET device = excluded.device, blob = excluded.blob, " +
-      "iv = excluded.iv, valid = excluded.valid, names = excluded.names, " +
-      "expires = excluded.expires, updated = excluded.updated"
-  ).bind(who.user, blog, who.device, sealed.blob, sealed.iv, info.names.join(","), info.expires, updated).run();
+  const at = nick(body.nick);
+  const moment = Date.now();
+  const { info, updated } = await save(env, who.user, blog, who.device, at, cookies, moment);
+  // 확장이 새로 감지한 blog/nick 을 알려 왔으면 토큰 목록에도 남긴다.
+  if (body.blog !== undefined) {
+    const seen = name(body.blog);
+    if (seen) await env.DB.prepare("UPDATE tokens SET blog = ? WHERE id = ?").bind(seen, who.id).run();
+  }
+  if (body.nick !== undefined) {
+    await env.DB.prepare("UPDATE tokens SET nick = ? WHERE id = ?").bind(at, who.id).run();
+  }
+  // 강제 동기화 요청은 이 전달로 끝났다.
+  await env.DB.prepare("UPDATE users SET want = NULL WHERE id = ?").bind(who.user).run();
   return json({
     ok: true,
     saved: updated,
     blog,
+    nick: at,
     valid: info.valid,
     names: info.names,
     expires: info.expires,
@@ -443,6 +603,27 @@ async function store(request, env, query, who) {
 async function read(request, env, query, who) {
   const blog = query.get("blog");
   const meta = query.get("meta") === "1" || query.get("meta") === "true";
+  const refresh = query.get("refresh") === "1" || query.get("refresh") === "true";
+  let source = "cache";
+  if (refresh) {
+    const want = stamp();
+    await env.DB.prepare("UPDATE users SET want = ? WHERE id = ?").bind(want, who.user).run();
+    const total = Number(env.REFRESH_WAIT_MS) > 0 ? Number(env.REFRESH_WAIT_MS) : WAIT;
+    const tick = Number(env.REFRESH_TICK_MS) > 0 ? Number(env.REFRESH_TICK_MS) : TICK;
+    const until = Date.now() + total;
+    while (Date.now() < until) {
+      await wait(tick);
+      const state = await env.DB.prepare(
+        "SELECT u.want AS want, (SELECT MAX(s.updated) FROM sessions s WHERE s.user = u.id) AS updated " +
+          "FROM users u WHERE u.id = ?"
+      ).bind(who.user).first();
+      if (!state) break;
+      if (!state.want || (state.updated && state.updated > want)) {
+        source = "live";
+        break;
+      }
+    }
+  }
   const row = blog
     ? await env.DB.prepare("SELECT * FROM sessions WHERE user = ? AND blog = ?").bind(who.user, blog).first()
     : await env.DB.prepare("SELECT * FROM sessions WHERE user = ? ORDER BY updated DESC LIMIT 1")
@@ -451,8 +632,10 @@ async function read(request, env, query, who) {
   const head = {
     ok: true,
     meta,
+    source,
     user: row.user,
     blog: row.blog,
+    nick: row.nick || "",
     device: row.device,
     valid: Boolean(row.valid),
     names: row.names ? row.names.split(",").filter(Boolean) : [],
@@ -524,6 +707,9 @@ async function route(request, env) {
 
   if (path === "/health" && method === "GET") return json({ ok: true });
   if (path === "/download" && method === "GET") return download(request, env);
+  if (path === "/start" && method === "POST") return start(request, env);
+  if (path === "/code" && method === "POST") return reissue(request, env);
+  if (path === "/poll" && method === "GET") return poll(request, env);
   if (path === "/tokens" && method === "POST") return issue(request, env);
   if (path === "/tokens" && method === "GET") return listing(request, env, url.searchParams);
   if (path.startsWith("/tokens/") && method === "DELETE") {

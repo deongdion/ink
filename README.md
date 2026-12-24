@@ -39,77 +39,46 @@ python -m pytest -q                # 테스트 — 네트워크·브라우저 �
 
 ---
 
-## 2. 세션 연결 — 한 번만
+## 2. 세션 연결 — 한 번만 (3단계)
 
-세션은 **브라우저 확장**이 로그인된 네이버의 `NID_AUT`·`NID_SES` 두 쿠키만 읽어 수신기로 보낸다.
-수신기는 두 가지 중 하나다.
+세션은 **브라우저 확장**이 로그인된 네이버의 `NID_AUT`·`NID_SES` 두 쿠키만 읽어
+**`https://ink.bloub.app`**(Cloudflare Worker + D1, 주소 고정) 하나로 보낸다.
+쿠키는 AES-GCM 암호문으로만 저장되고, 관리자가 남의 세션을 읽는 경로(`GET /session?user=`)는 없다.
 
-| 방식 | 수신기 | 언제 |
+| 단계 | 누가 | 무엇을 |
 | --- | --- | --- |
-| **원격 (기본)** | `https://ink.bloub.app` — Cloudflare Worker + D1 | 여러 PC·여러 사용자. 쿠키는 AES-GCM 암호문으로만 저장 |
-| 로컬 loopback | `http://127.0.0.1:8766` — `session.serve()` | 같은 PC 한 대에서만 쓸 때(선택) |
-
-### 2-A. 원격 수신기 `https://ink.bloub.app` — 기본 흐름
-
-```
-관리자: POST /pair {user, device}  ──▶ 6자리 코드 (5분 TTL · 1회용)
-사용자: 확장 팝업에 주소 + 6자리 코드 입력  ──▶ POST /pair/claim
-        ──▶ 기기 토큰 발급 · chrome.storage.local 에 영구 저장
-확장: 쿠키가 바뀔 때마다/브라우저 시작 때  ──▶ PUT /session (Bearer 기기 토큰)
-        ──▶ D1 sessions 에 AES-GCM 암호문 저장 (NID_AUT·NID_SES 필터)
-Python: session.fetch(url, token, blog=None) ──▶ GET /session ──▶ state 사전
-```
-
-- **기기 토큰은 만료가 없다.** 한 번 받으면 `DELETE /tokens/:id` 로 폐기하기 전까지 계속 쓴다.
-  다시 입력·재페어링이 필요 없다. **6자리 페어링 코드만 5분 TTL·1회용**이다.
-- 확장 받기: **<https://ink.bloub.app/download>** → `ink.zip` 내려받기 → 압축 해제 →
-  크롬/웨일 주소창에서 `chrome://extensions` (웨일은 `whale://extensions`) → **개발자 모드** 켜기 →
-  **압축해제된 확장 프로그램 로드** → 압축을 푼 폴더(`manifest.json` 이 있는 폴더)를 고른다.
-  zip 이 아직 없으면 `https://github.com/deongdion/ink/archive/refs/heads/main.zip` 에서 `extension/` 폴더를 쓴다.
-- 관리자 코드 발급 (`ADMIN` 토큰은 서버 시크릿 — 사용자에게는 6자리 코드만 전달):
-
-```bash
-curl -sS -X POST https://ink.bloub.app/pair \
-  -H "Authorization: Bearer $ADMIN" -H "Content-Type: application/json" \
-  -d '{"user":"<유저id>","device":"chrome"}'
-# → {"ok":true,"code":"123456","user":"...","device":"chrome","created":"...","expires":"..."}
-```
-
-- 사용자는 확장 팝업의 **연결 설정**에서 수신기 주소 `https://ink.bloub.app` 와 6자리 코드를 넣고 **연결**을 누른다.
-  토큰은 자동 발급·저장되고 끝난다. (수동 토큰 붙여넣기는 "고급" 접힘으로 내려 있다.)
-- Python 쪽에서 원격 세션 읽기:
+| ① 설치 | 사용자 | <https://ink.bloub.app/download> → `ink.zip` → 압축 해제 → `chrome://extensions`(웨일 `whale://extensions`) → **개발자 모드** → **압축해제된 확장 프로그램 로드** → `manifest.json` 이 있는 폴더 선택 |
+| ② 연결 | 사용자 | 네이버에 로그인된 브라우저에서 **Bloub Ink** 팝업 → **연결** → 확장이 네이버 블로그 아이디·닉네임을 자동 감지하고 **큼직한 6자리 코드**를 보여 준다 (5분·1회용 · **코드 복사** · 다른 에이전트를 붙일 때는 **새 코드 발급**) |
+| ③ 클레임 | 에이전트 | 사용자가 알려 준 6자리 코드로 `session.claim(code)` → **에이전트 영구 기기 토큰**(D1엔 해시만) → vault 에 저장 |
 
 ```python
 from components import session
 
-state = session.fetch("https://ink.bloub.app", token="<기기토큰>")          # 최신 세션
-state = session.fetch("https://ink.bloub.app", token="<기기토큰>", blog="myblog")
+pair = session.claim("482913")       # POST /pair/claim {code} → {token, blog, user, nick, ...}
+token = pair["token"]                # vault 에 영구 저장 — 원문은 지금 한 번만 온다. 로그·커밋에 남기지 않는다
+
+state = session.fetch("https://ink.bloub.app", token=token)                    # 서버의 마지막 세션(즉시, source: cache)
+state = session.fetch("https://ink.bloub.app", token=token, refresh=True)      # 브라우저가 켜져 있으면 최신, 꺼져 있으면 마지막 캐시
+state = session.fetch("https://ink.bloub.app", token=token, blog=pair["blog"]) # 블로그 지정(선택)
 # → {"cookies": [NID_AUT, NID_SES], "origins": []}  — Store 와 호환
-session.Store("state.json").save(state)   # 로컬 파일로 받고 싶으면
+session.Store("state.json").save(state)
 ```
 
+- `refresh=True` 는 `GET /session?refresh=1` — 서버가 `users.want` 를 세우고 **최대 약 8초** 기다린다.
+  확장이 `/poll` 로 `want:true` 를 보고 그 자리에서 최신 쿠키를 `PUT /session` 으로 올리면 `source: "live"`,
+  브라우저가 꺼져 있거나 그 안에 안 오면 에러 없이 마지막 저장본을 `source: "cache"` 로 돌려준다.
+  확장은 서비스 워커가 살아 있으면 약 4초마다, 잠들어 있으면 `chrome.alarms` 로 30초마다 `/poll` 을 본다 —
+  그래서 브라우저가 막 잠들었을 때 `refresh=True` 가 캐시로 떨어질 수 있다(최대 지연 약 8초).
+- 확장은 쿠키가 바뀔 때(2.5초 디바운스)·브라우저 시작 때·`want` 를 볼 때마다 `PUT /session` 으로 자동 전달한다.
+  기기 토큰은 만료가 없다 — `DELETE /tokens/:id` 로 폐기하기 전까지 계속 쓴다. **6자리 코드만 5분 TTL·1회용**이다.
+- 확장 팝업의 수신기 주소는 `https://ink.bloub.app` 고정이라 주소 입력칸이 없다. 수동 기기 토큰 입력만 고급(톱니바퀴)에 접혀 있다.
 - 관리자 API(스크립트·회수 관리용, 모두 `Authorization: Bearer $ADMIN`):
-  `POST /tokens {user, device}` (원문 1회 반환, D1엔 SHA-256 해시만) · `GET /tokens[?user=]` (해시·원문 미노출) ·
-  `DELETE /tokens/:id` (즉시 폐기) · `POST /pair {user, device}` · `POST /pair/claim {code}` (비인증·rate-limit) ·
-  `PUT /session` · `GET /session[?blog=][&meta=1]` · `DELETE /session[?blog=]` · `GET /health` · `GET /download`.
-  Worker 배포·스키마·시크릿은 [worker/README.md](worker/README.md).
+  `POST /tokens {user, device}` (원문 1회 반환, D1엔 SHA-256 해시만) · `GET /tokens[?user=]` (role·blog·nick 포함, 해시·원문 미노출) ·
+  `DELETE /tokens/:id` (즉시 폐기) · `POST /pair {user?, device}` · `POST /start` · `POST /code` · `GET /poll` · `POST /pair/claim {code}` ·
+  `PUT /session` · `GET /session[?blog=][&meta=1][&refresh=1]` · `DELETE /session[?blog=]` · `GET /health` · `GET /download`.
+  `GET /session?user=` 같은 관리자 세션 읽기는 없다. Worker 배포·스키마·시크릿은 [worker/README.md](worker/README.md).
 
-### 2-B. 로컬 loopback 수신기 (같은 PC 전용, 선택)
-
-```python
-from components import session
-
-session.pair(reveal=True)   # 토큰 파일 생성(원문은 파일·반환값에만). 기본 %LOCALAPPDATA%\ink\token / ~/.config/ink/token
-session.serve()             # 127.0.0.1:8766 에만 바인딩 (Ctrl+C 까지)
-```
-
-확장 팝업의 연결 설정에서 주소를 `http://127.0.0.1:8766` 으로 바꾸고 **토큰 직접 입력**에 위 토큰을 붙여 넣는다.
-확장은 `PUT /session` (옛 확장은 `POST /v1/session`, 둘 다 받는다)로 보내고,
-수신기는 `Host`(127.0.0.1/localhost)·`Origin`(chrome-extension)··`Bearer` 토큰·8KB 제한·`application/json`·
-허용 쿠키(NID_AUT·NID_SES 둘 다·만료 안 됨)를 확인해 원자적 0600(`state.json`)으로 저장한다.
-`GET /v1/health` 는 토큰 없이 생존만 알린다.
-
-### 2-C. 세션 확인
+### 2-B. 세션 확인
 
 ```python
 session.status()            # {"found","valid","names","cookies","expires","path"} — 값 없음
@@ -340,8 +309,9 @@ session.save(src, session=None)            # 쿠키 문자열·목록·state 사
 session.status(session=None, *, check=False, fetcher=None, timeout=15.0)
 session.check(session=None, *, state=None, fetcher=None, timeout=15.0, strict=False)
 session.pair(token=None, *, rotate=False, reveal=False)   # 로컬 loopback 페어링 토큰 파일
-session.serve(port=None, *, session=None, token=None)     # 로컬 loopback 수신기 (127.0.0.1:8766)
-session.fetch(url="https://ink.bloub.app", token=None, blog=None, *, timeout=15.0)  # 원격 세션(GET /session)
+session.serve(port=None, *, session=None, token=None)     # 로컬 loopback 수신기 (127.0.0.1:8766) — 확장은 쓰지 않는다
+session.claim(code, url="https://ink.bloub.app", *, device="agent", timeout=15.0)  # 6자리 코드 → 영구 기기 토큰
+session.fetch(url="https://ink.bloub.app", token=None, blog=None, *, refresh=False, timeout=20.0)  # 원격 세션(GET /session)
 session.clear(session=None)                # 세션 파일 + id 캐시 삭제
 ```
 
@@ -394,8 +364,9 @@ tests/          pytest (test*.py) — 네트워크·브라우저 없이
   기기 토큰은 SHA-256 해시만 저장한다. 토큰 비교는 상수 시간. 페어링 코드는 5분 TTL·1회용, 실패 시도는 rate-limit.
   기기 토큰은 만료 없음 — 폐기는 `DELETE /tokens/:id`.
 - 로컬 수신기는 `127.0.0.1` 에만 바인딩한다. 터널·외부 주소로 local loopback 을 열지 않는다.
-- 쿠키 값·토큰은 응답·로그·저장소 화면에 남기지 않는다. 확장은 `chrome.storage.local` 에 수신기 주소·기기 토큰·
-  마지막 전달 메타만 저장하고, 쿠키 값은 저장하지 않는다. 콘텐츠 스크립트·원격 스크립트·쿠키 쓰기 없음.
+- 쿠키 값·토큰은 응답·로그·저장소 화면에 남기지 않는다. 확장은 `chrome.storage.local` 에 기기 토큰·감지된 아이디·6자리 코드·
+  마지막 전달 메타만 저장하고, 쿠키 값은 저장하지 않는다. 수신기 주소는 `https://ink.bloub.app` 고정이다.
+  콘텐츠 스크립트·원격 스크립트·쿠키 쓰기 없음.
 - `.gitignore` 에 세션 파일(`state*.json`)·토큰(`token`)·`secrets/`·`.env` 가 있다 — 커밋하지 않는다.
 
 ## 6. 개발·검증
