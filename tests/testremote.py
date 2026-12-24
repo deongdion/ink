@@ -145,3 +145,152 @@ def testvalue(monkeypatch) -> None:
     assert "topsecretdevicetoken" not in text
     assert "secretaut" not in text and "secretses" not in text
     assert remote.BASE == BASE
+
+
+# ---------------------------------------------------------------------------
+# v0.4.0 — 구간 코드 클레임(session.claim) · refresh=True
+# ---------------------------------------------------------------------------
+
+def claimed(**overrides: object) -> dict:
+    body: dict = {
+        "ok": True,
+        "id": "9f2c4d5e6a7b8c9d",
+        "token": "agent-token-value-0123456789abcdefghijklmnopqrstuvwxyz",
+        "user": "myblog",
+        "device": "agent",
+        "role": "agent",
+        "blog": "myblog",
+        "nick": "지원",
+        "created": "2026-12-25T00:00:00.000Z",
+    }
+    body.update(overrides)
+    return body
+
+
+def post(monkeypatch, body=None, status: int = 200, error: Exception | None = None) -> dict:
+    seen: dict = {}
+
+    def fake(request, timeout=None):
+        seen["url"] = request.full_url
+        seen["method"] = request.get_method()
+        seen["headers"] = {key.lower(): value for key, value in request.header_items()}
+        seen["data"] = json.loads((request.data or b"{}").decode("utf-8"))
+        seen["timeout"] = timeout
+        if error is not None:
+            raise error
+        return Fake(json.dumps(body if body is not None else claimed()).encode("utf-8"), status)
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake)
+    return seen
+
+
+def testclaim(monkeypatch) -> None:
+    seen = post(monkeypatch)
+    result = session.claim("482913")
+    assert seen["url"] == BASE + "/pair/claim"
+    assert seen["method"] == "POST"
+    assert seen["data"] == {"code": "482913", "device": "agent"}
+    assert "authorization" not in seen["headers"]
+    assert seen["headers"]["user-agent"].startswith("Mozilla/5.0")
+    assert seen["headers"]["content-type"] == "application/json"
+    assert result["token"] == claimed()["token"]
+    assert result["blog"] == "myblog" and result["user"] == "myblog" and result["nick"] == "지원"
+    assert result["role"] == "agent" and result["device"] == "agent"
+
+    seen2 = post(monkeypatch)
+    other = session.claim(" 123456 ", BASE + "/", device="laptop")
+    assert seen2["data"] == {"code": "123456", "device": "laptop"}
+    assert other["token"]
+    assert other["device"] == "agent"  # 응답의 device 를 쓴다
+
+
+def testclaiminput(monkeypatch) -> None:
+    seen = post(monkeypatch)
+    with pytest.raises(session.Error) as short:
+        session.claim("12345")
+    assert short.value.exitcode == 2
+    with pytest.raises(session.Error):
+        session.claim("abcdef")
+    with pytest.raises(session.Error):
+        session.claim("")
+    assert "url" not in seen  # 잘못된 코드는 서버에 묻지 않는다
+    with pytest.raises(session.Error) as wrong:
+        session.claim("482913", "http://example.com")
+    assert wrong.value.exitcode == 2
+
+
+def testclaimonline(monkeypatch) -> None:
+    import io
+
+    detail = json.dumps({"ok": False, "code": "pair", "error": "코드가 맞지 않거나 만료됐어요 — 새 코드를 받아 주세요"}).encode("utf-8")
+    post(monkeypatch, error=urllib.error.HTTPError(BASE + "/pair/claim", 400, "bad", {}, io.BytesIO(detail)))
+    with pytest.raises(session.Error) as pair:
+        session.claim("482913")
+    assert "만료" in str(pair.value)
+    assert pair.value.code == DENIED
+
+    post(monkeypatch, error=urllib.error.HTTPError(BASE + "/pair/claim", 429, "limit", {}, io.BytesIO(b"{}")))
+    with pytest.raises(session.Error) as limit:
+        session.claim("482913")
+    assert limit.value.code == "corrupt"
+
+    post(monkeypatch, error=urllib.error.HTTPError(BASE + "/pair/claim", 500, "boom", {}, None))
+    with pytest.raises(session.Error) as crashed:
+        session.claim("482913")
+    assert crashed.value.code == "corrupt"
+
+    post(monkeypatch, error=urllib.error.URLError("offline"))
+    with pytest.raises(session.Error) as offline:
+        session.claim("482913")
+    assert offline.value.code == UNREACHABLE
+
+    post(monkeypatch, body={"ok": True, "blog": "myblog"})  # 토큰 없음
+    with pytest.raises(session.Error) as missing:
+        session.claim("482913")
+    assert missing.value.code == "corrupt"
+
+    post(monkeypatch, body={"ok": True, "token": "short"})
+    with pytest.raises(session.Error):
+        session.claim("482913")
+
+
+def testclaimvalue(monkeypatch) -> None:
+    import io
+
+    secret = "agent-token-topsecret-0123456789abcdefghijklmnopqrstuvwxyz"
+    post(monkeypatch, error=urllib.error.HTTPError(BASE + "/pair/claim", 400, "bad", {},
+                                                   io.BytesIO(b'{"ok":false,"error":"no"}')))
+    with pytest.raises(session.Error) as denied:
+        session.claim("482913")
+    assert secret not in str(denied.value)
+    assert secret not in repr(denied.value)
+
+
+def testrefresh(monkeypatch) -> None:
+    seen = stub(monkeypatch)
+    session.fetch(BASE, "devicetoken", refresh=True)
+    assert seen["url"] == BASE + "/session?refresh=1"
+
+    seen = stub(monkeypatch)
+    session.fetch(BASE, "devicetoken", "myblog", refresh=True)
+    assert seen["url"] == BASE + "/session?blog=myblog&refresh=1"
+
+    seen = stub(monkeypatch)
+    session.fetch(BASE, "devicetoken", "myblog", refresh=False)
+    assert seen["url"] == BASE + "/session?blog=myblog"
+
+    seen = stub(monkeypatch)
+    session.fetch(BASE, "devicetoken")
+    assert seen["url"] == BASE + "/session"
+
+
+def testrefreshsource(monkeypatch) -> None:
+    body = answer(source="live")
+    stub(monkeypatch, body=body)
+    state = session.fetch(BASE, "devicetoken", refresh=True)
+    assert session.live(state) is True
+
+    cached = answer(source="cache")
+    stub(monkeypatch, body=cached)
+    state = session.fetch(BASE, "devicetoken", refresh=True)
+    assert session.live(state) is True

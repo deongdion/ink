@@ -10,7 +10,8 @@ Public API::
     session.check()                                    # {"loggedin", "blogid", "nickname", ...}
     session.pair()                                     # pairing token file for the extension
     session.serve()                                    # loopback receiver on 127.0.0.1:8766
-    session.fetch(url, token, blog=None)               # read the remote ink.bloub.app session
+    session.claim("482913")                            # 6-digit code from extension → {"token", "blog", "user", "nick"}
+    session.fetch(url, token, blog=None, refresh=False)  # read the remote ink.bloub.app session (refresh=True: ask browser now)
     session.clear()                                    # delete session file (+ blogid cache)
 """
 
@@ -22,7 +23,7 @@ from typing import Any, Callable, Iterable, Mapping
 from ..errors import EXPIRED, MISSING
 from . import meta as meta
 from .check import ENDPOINT, verify, ensure
-from .remote import BASE, fetch
+from .remote import BASE, claim, fetch
 from .store import (
     COOKIES,
     DOMAINS,
@@ -191,6 +192,7 @@ __all__ = [
     "SessionStore",
     "check",
     "checksession",
+    "claim",
     "clear",
     "cookiesummary",
     "defaultstatepath",
