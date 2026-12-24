@@ -13,7 +13,7 @@
 //  * 로그인은 사용자가 브라우저에서 평소처럼 직접 한다.
 
 const BASE = "https://ink.bloub.app";
-const PROFILE = "https://section.blog.naver.com/ajax/BlogUserInfo.naver";
+const MINE = "https://blog.naver.com/MyBlog.naver"; // 네이버의 "내 블로그" 링크
 const wanted = ["NID_AUT", "NID_SES"];
 const domains = [".naver.com", "naver.com"];
 const delay = 2500;
@@ -102,25 +102,16 @@ async function here() {
   };
 }
 
-// 네이버 공식 BlogUserInfo — 로그인된 브라우저의 쿠키로 블로그 아이디·닉네임을 찾는다.
-// 실패해도 연결은 쿠키만으로 진행한다(나중에 쿠키가 바뀔 때 다시 찾는다).
+// "내 블로그" 링크는 로그인된 브라우저를 blog.naver.com/<아이디> 로 보낸다. 도착한 주소에서 아이디를 읽는다.
+// (BlogUserInfo.naver 는 네이버 페이지에서 온 요청이 아니면 csrf 오류로 거절해 확장에서는 늘 실패한다.)
+// 실패해도 연결은 쿠키만으로 진행한다(다음에 전달할 때 다시 찾는다). 닉네임은 이 길로 알 수 없다.
 async function detect() {
   try {
-    const response = await fetch(PROFILE, {
-      credentials: "include",
-      headers: { "Accept": "application/json, text/plain, */*" },
-      cache: "no-store"
-    });
-    if (!response.ok) return null;
-    const text = await response.text();
-    const at = text.indexOf("{");
-    if (at < 0) return null;
-    const data = JSON.parse(text.slice(at));
-    const result = data && data.result;
-    if (!result || !result.isLoggedIn) return null;
-    const blog = typeof result.domainIdOrUserId === "string" ? result.domainIdOrUserId.trim() : "";
-    const nick = typeof result.nickName === "string" ? result.nickName.trim().slice(0, 64) : "";
-    return blog ? { blog: blog, nick: nick } : null;
+    const response = await fetch(MINE, { credentials: "include", cache: "no-store" });
+    const url = new URL(response.url);
+    if (!response.ok || url.hostname !== "blog.naver.com") return null; // 로그인 화면으로 갔다
+    const blog = url.searchParams.get("blogId") || url.pathname.split("/")[1] || "";
+    return /^[A-Za-z0-9_-]{2,64}$/.test(blog) ? { blog: blog, nick: "" } : null;
   } catch (e) {
     return null;
   }

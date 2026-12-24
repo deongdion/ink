@@ -16,6 +16,8 @@
 //   * 기기 토큰은 SHA-256 해시만 D1 에 저장하고, 비교는 상수 시간으로 한다.
 //   * 관리자 토큰으로 남의 세션을 읽는 경로(GET /session?user=)는 두지 않는다.
 //     세션은 그 계정의 기기 토큰(Bearer)으로만 읽는다.
+//   * /start 는 인증이 없으므로 요청에 적힌 blog 를 계정으로 믿지 않는다. 블로그 아이디는 누구나 안다.
+//     저장된 세션과 같은 NID_AUT 를 가져온 브라우저만 그 계정에 다시 붙고, 나머지는 새 계정이 된다.
 
 const COOKIES = ["NID_AUT", "NID_SES"];
 const DOMAINS = [".naver.com", "naver.com"];
@@ -157,9 +159,27 @@ function nick(value) {
   return value.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 64);
 }
 
-// 계정 키 — 감지된 블로그 아이디가 있으면 그것, 없으면 무작위 내부 id(acct-…).
+// 계정 키 — 관리자가 정한 이름이 있으면 그것, 없으면 무작위 내부 id(acct-…).
 function account(asked) {
   return asked || "acct-" + hex(bytes(6));
+}
+
+// 이 브라우저가 전에 쓰던 계정 — 저장된 NID_AUT 와 같은 값을 가져왔을 때만 돌려준다.
+async function known(env, blog, cookies) {
+  if (!blog) return "";
+  const brought = cookies.find((cookie) => cookie.name === "NID_AUT").value;
+  const rows = (await env.DB.prepare(
+    "SELECT user, blob, iv FROM sessions WHERE blog = ? ORDER BY updated DESC LIMIT 5"
+  ).bind(blog).all()).results || [];
+  for (const row of rows) {
+    try {
+      const kept = JSON.parse(await open(row.blob, row.iv, env)).cookies.find((cookie) => cookie.name === "NID_AUT");
+      if (kept && (await same(kept.value, brought))) return row.user;
+    } catch (error) {
+      // 읽을 수 없는 세션은 증거가 되지 않는다
+    }
+  }
+  return "";
 }
 
 async function aes(env) {
@@ -366,7 +386,7 @@ async function start(request, env) {
   const what = body.device === undefined ? "chrome" : name(body.device);
   if (!what) throw new Fault(400, "corrupt", "device 값이 올바르지 않습니다");
   const asked = name(body.blog);
-  const who = account(asked);
+  const who = (await known(env, asked, cookies)) || account("");
   const book = asked || "default";
   const at = nick(body.nick);
   await user(env, who, at || who, stamp(moment));
