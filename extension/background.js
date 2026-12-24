@@ -1,4 +1,4 @@
-// ink 네이버 세션 전달 — 서비스 워커(MV3)
+// Bloub Ink — 서비스 워커(MV3)
 //
 // 원칙:
 //  * NID_AUT·NID_SES 두 쿠키만 읽는다. 쿠키 값은 저장·로그·화면 표시를 하지 않는다.
@@ -111,7 +111,7 @@ async function fail(code, message) {
 async function deliver(reason) {
   const config = await load();
   if (!config.token) {
-    return fail("unpaired", "페어링이 필요합니다 — 확장 옵션에서 6자리 코드를 넣고 연결해 주세요.");
+    return fail("unpaired", "페어링이 필요합니다 — 확장 팝업의 연결 설정에서 6자리 코드를 넣고 연결해 주세요.");
   }
   if (!allowed(config.url)) {
     return fail("wrong", "수신기 주소는 HTTPS(ink.bloub.app 등) 또는 이 PC의 loopback(127.0.0.1)만 됩니다.");

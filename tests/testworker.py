@@ -66,7 +66,7 @@ def testpackage() -> None:
     with zipfile.ZipFile(ZIP) as archive:
         names = archive.namelist()
         assert "manifest.json" in names
-        assert "background.js" in names and "options.html" in names and "options.js" in names
+        assert "background.js" in names and "popup.html" in names and "connect.js" in names
         assert "README.md" not in names  # 불필요 파일 제외
         assert all(not name.startswith(".") and "__pycache__" not in name for name in names)
         for name in names:

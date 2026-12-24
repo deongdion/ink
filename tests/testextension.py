@@ -28,7 +28,7 @@ def testpermission() -> None:
     assert data["content_security_policy"]["extension_pages"] == "script-src 'self'; object-src 'self'"
     assert data["background"]["type"] == "module"
     assert data["action"]["default_popup"] == "popup.html"
-    assert data["options_ui"]["page"] == "options.html"
+    assert "options_ui" not in data and "options_page" not in data  # 화면은 팝업 하나뿐이다
     for size in ("16", "48", "128"):
         assert (EXT / data["icons"][size]).is_file()
 
@@ -61,8 +61,8 @@ def testloopback() -> None:
 
 
 def testpairing() -> None:
-    html = (EXT / "options.html").read_text(encoding="utf-8")
-    script = (EXT / "options.js").read_text(encoding="utf-8")
+    html = (EXT / "popup.html").read_text(encoding="utf-8")
+    script = (EXT / "connect.js").read_text(encoding="utf-8")
     # 메인 UI — 수신기 주소 + 6자리 페어링 코드 + 연결 버튼
     assert 'id="receiver"' in html and 'id="code"' in html and 'id="pair"' in html
     assert "https://ink.bloub.app" in html
@@ -78,10 +78,9 @@ def testpairing() -> None:
 
 
 def testinformation() -> None:
-    for name in ("popup.js", "options.js"):
+    for name in ("popup.js", "connect.js"):
         source = (EXT / name).read_text(encoding="utf-8")
         assert "cookie.value" not in source
-        assert ".value" in source or name == "popup.js"  # options 는 입력칸 값만 다룬다
-    for name in ("popup.html", "options.html"):
-        assert (EXT / name).is_file()
+        assert ".value" in source or name == "popup.js"  # connect 는 입력칸 값만 다룬다
+    assert (EXT / "popup.html").is_file()
     assert (EXT / "README.md").is_file()
