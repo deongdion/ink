@@ -60,9 +60,9 @@ def testconnect() -> None:
     # 연결 — POST /start, 네이버 아이디 자동 감지, 확장 토큰·6자리 코드 저장
     assert 'fetch(BASE + "/start"' in source
     assert 'method: "POST"' in source
-    assert "section.blog.naver.com/ajax/BlogUserInfo.naver" in source
+    assert "https://blog.naver.com/MyBlog.naver" in source
     assert 'credentials: "include"' in source
-    assert "domainIdOrUserId" in source and "nickName" in source
+    assert "response.url" in source  # 도착한 주소에서 아이디를 읽는다
     assert "token: data.token" in source
     assert "code: { value: data.code, expires: data.expires || null }" in source
     assert "blog: data.blog" in source and "nick: data.nick" in source

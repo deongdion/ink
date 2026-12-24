@@ -52,7 +52,7 @@ wrangler deploy               # https://ink.bloub.app
 
 ```
 1) 사용자:  네이버 로그인된 브라우저에서 확장 팝업의 "연결하기"
-            확장이 NID_AUT·NID_SES 를 읽고 BlogUserInfo.naver 로 블로그 아이디·닉네임을 자동 감지
+            확장이 NID_AUT·NID_SES 를 읽고 MyBlog.naver(내 블로그 링크)로 블로그 아이디를 자동 감지
             ──▶ POST /start {cookies, blog, nick, device}   (비인증 · IP rate-limit)
             ◀── {ok, token(확장 영구), code(6자리 · 5분 · 1회용), blog, nick, ...}
             세션은 그 자리에서 D1 sessions 에 AES-GCM 암호문으로 저장된다.
@@ -67,7 +67,7 @@ wrangler deploy               # https://ink.bloub.app
 ### 계정과 블로그는 다르다
 
 - `blog` 가 네이버 블로그 아이디다. `user` 는 계정 키일 뿐이니 블로그 아이디로 쓰지 않는다.
-- 확장이 `BlogUserInfo.naver` 로 아이디를 못 찾으면 `blog` 는 `default` 로 저장된다. "모름"이라는 뜻이다.
+- 확장이 `MyBlog.naver` 로 아이디를 못 찾으면 `blog` 는 `default` 로 저장된다. "모름"이라는 뜻이다.
   다음 전달 때 다시 찾아 그 이름으로 새로 저장한다.
 - `?blog=` 없이 읽으면 가장 최근에 올라온 세션이 온다. 사용자가 네이버 계정을 바꿨으면 다른 블로그일 수 있다.
 
