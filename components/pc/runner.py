@@ -5,9 +5,9 @@
 :class:`components.publish.NaverBlogPublisher` 에 **이미 열린 크롬 페이지**를 넘겨
 편집기 조립·발행을 맡는다.
 
-세션은 PC의 세션 파일(확장 → loopback 수신기가 저장한 ``storage_state.json``)에서
+세션은 PC의 세션 파일(확장 → loopback 수신기가 저장한 ``state.json``)에서
 읽어 크롬 컨텍스트에 ``add_cookies`` 로 심는다. 세션이 없거나 만료됐으면 편집기를
-열기 전에 ``SESSION_MISSING``/``SESSION_EXPIRED`` 로 멈춘다(자동 로그인 시도 없음).
+열기 전에 ``SESSIONMISSING``/``SESSIONEXPIRED`` 로 멈춘다(자동 로그인 시도 없음).
 
     # PC 안에서 (피클이 /exec 로 부른다)
     python -m components.pc.runner --job job.json
@@ -15,18 +15,18 @@
 ``job.json``::
 
     {
-      "blog_id": "myblog",
+      "blogid": "myblog",
       "mode": "check" | "session" | "login" | "editor" | "draft" | "publish" | "schedule",
-      "profile_dir": "C:\\\\Users\\\\user\\\\blogauto\\\\profile",
+      "profiledir": "C:\\\\Users\\\\user\\\\blogauto\\\\profile",
       "channel": "chrome",
       "headless": false,
       "title": "글 제목",
       "document": {"components": [...]},
       "images": {"a.jpg": "C:\\\\Users\\\\user\\\\blogauto\\\\jobs\\\\img\\\\a.jpg"},
-      "plan": {"category_no": "37", "category": "여행지 소개 > 대양주",
+      "plan": {"categoryno": "37", "category": "여행지 소개 > 대양주",
                "tags": ["..."], "visibility": "public"},
-      "stage_options": {"chunks": 5, "dwellMs": 5200},
-      "dwell_seconds": 30,
+      "stageoptions": {"chunks": 5, "dwellMs": 5200},
+      "dwellseconds": 30,
       "result": "C:\\\\Users\\\\user\\\\blogauto\\\\jobs\\\\result.json",
       "screenshot": "C:\\\\Users\\\\user\\\\blogauto\\\\shots\\\\shot.png"
     }
@@ -46,18 +46,18 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from ..editor import jsbridge
-from ..errors import BLOG_ID_MISSING, ComponentError, SESSION_EXPIRED, SESSION_MISSING
+from ..errors import BLOGIDMISSING, ComponentError, SESSIONEXPIRED, SESSIONMISSING
 from ..publish import (
-    EDITOR_URL,
+    EDITORURL,
     NaverBlogPublisher,
     PublishBlocked,
     PublishError,
     PublishPlan,
 )
-from ..session import SessionError, SessionStore, check_session, cookie_summary, filter_allowed, has_all_login, storage_state_from_cookies
-from ..session import meta as session_meta
+from ..session import SessionError, SessionStore, checksession, cookiesummary, filterallowed, hasalllogin, storagestatefromcookies
+from ..session import meta as sessionmeta
 
-STEALTH_ARGS = [
+STEALTHARGS = [
     "--disable-blink-features=AutomationControlled",
     "--no-first-run",
     "--no-default-browser-check",
@@ -65,7 +65,7 @@ STEALTH_ARGS = [
 ]
 
 
-def _document(raw: Any) -> dict[str, Any]:
+def asdocument(raw: Any) -> dict[str, Any]:
     """``{"version", "theme", "document": {...}}`` 껍데기와 알맹이를 모두 받는다."""
     document = dict(raw or {"components": []})
     inner = document.get("document")
@@ -75,66 +75,66 @@ def _document(raw: Any) -> dict[str, Any]:
     return document
 
 
-def _plan(job: Mapping[str, Any]) -> PublishPlan:
+def plan(job: Mapping[str, Any]) -> PublishPlan:
     raw = dict(job.get("plan") or {})
     return PublishPlan(
         mode=str(job.get("mode") or "editor"),
         category=str(raw.get("category") or ""),
-        category_no=str(raw.get("category_no") or raw.get("categoryNo") or ""),
-        category_parent=str(raw.get("category_parent") or ""),
+        categoryno=str(raw.get("categoryno") or raw.get("categoryNo") or ""),
+        categoryparent=str(raw.get("categoryparent") or ""),
         tags=[str(tag) for tag in raw.get("tags") or []],
         visibility=str(raw.get("visibility") or ""),
-        schedule_at=raw.get("schedule_at"),
-        dwell_seconds=job.get("dwell_seconds"),
-        allow_missing_images=bool(raw.get("allow_missing_images")),
+        scheduleat=raw.get("scheduleat"),
+        dwellseconds=job.get("dwellseconds"),
+        allowmissingimages=bool(raw.get("allowmissingimages")),
     )
 
 
-def _store(job: Mapping[str, Any]) -> SessionStore:
-    return SessionStore(job.get("session_file") or None)
+def jobstore(job: Mapping[str, Any]) -> SessionStore:
+    return SessionStore(job.get("sessionfile") or None)
 
 
-def _session_state(job: Mapping[str, Any]) -> dict[str, Any] | None:
+def sessionstate(job: Mapping[str, Any]) -> dict[str, Any] | None:
     """job.cookies 가 있으면 그것, 없으면 PC 세션 파일."""
     cookies = job.get("cookies")
     if cookies:
-        return storage_state_from_cookies([dict(item) for item in cookies if isinstance(item, Mapping)])
-    return _store(job).load()
+        return storagestatefromcookies([dict(item) for item in cookies if isinstance(item, Mapping)])
+    return jobstore(job).load()
 
 
-def _session_cookies(job: Mapping[str, Any], state: Mapping[str, Any] | None) -> list[dict[str, Any]]:
+def sessioncookies(job: Mapping[str, Any], state: Mapping[str, Any] | None) -> list[dict[str, Any]]:
     if not state:
         return []
-    return filter_allowed(state.get("cookies") or [], drop_expired=True)
+    return filterallowed(state.get("cookies") or [], dropexpired=True)
 
 
-def _open_context(job: Mapping[str, Any], cookies: list[dict[str, Any]] | None = None):
+def opencontext(job: Mapping[str, Any], cookies: list[dict[str, Any]] | None = None):
     """진짜 크롬(``channel="chrome"``)을 사용자 프로필 디렉터리로 띄운다."""
     from playwright.sync_api import sync_playwright
 
-    profile_dir = str(job.get("profile_dir") or "")
+    profiledir = str(job.get("profiledir") or "")
     channel = job.get("channel") or "chrome"
     headless = bool(job.get("headless"))
     viewport = job.get("viewport")
     play = sync_playwright().start()
     kwargs: dict[str, Any] = {
         "headless": headless,
-        "args": list(STEALTH_ARGS),
+        "args": list(STEALTHARGS),
         "locale": "ko-KR",
         "timezone_id": "Asia/Seoul",
         "ignore_default_args": ["--enable-automation"],
     }
     if viewport:
         kwargs["viewport"] = {"width": int(viewport[0]), "height": int(viewport[1])}
-    if profile_dir:
-        kwargs["user_data_dir"] = profile_dir
+    if profiledir:
+        kwargs["user_data_dir"] = profiledir
         try:
             context = play.chromium.launch_persistent_context(channel=channel, **kwargs)
         except Exception:  # noqa: BLE001 — 크롬이 없으면 번들 크로미움
             context = play.chromium.launch_persistent_context(**kwargs)
     else:
         browser = play.chromium.launch(channel=channel, headless=headless,
-                                       args=list(STEALTH_ARGS),
+                                       args=list(STEALTHARGS),
                                        ignore_default_args=["--enable-automation"])
         context = browser.new_context(locale="ko-KR", timezone_id="Asia/Seoul")
     context.add_init_script("Object.defineProperty(navigator, 'webdriver', {get: () => undefined});")
@@ -144,7 +144,7 @@ def _open_context(job: Mapping[str, Any], cookies: list[dict[str, Any]] | None =
     return play, context, page
 
 
-def _login(job: Mapping[str, Any], page: Any, result: dict[str, Any]) -> dict[str, Any]:
+def login(job: Mapping[str, Any], page: Any, result: dict[str, Any]) -> dict[str, Any]:
     """PC 크롬에 네이버 로그인을 한 번 받아 둔다 — 사람이 직접 로그인한다."""
     import time
 
@@ -160,95 +160,95 @@ def _login(job: Mapping[str, Any], page: Any, result: dict[str, Any]) -> dict[st
             except Exception:  # noqa: BLE001 — 탭이 없으면 그냥 폼 로그인으로 남는다
                 continue
         page.wait_for_timeout(2500)
-    shot = job.get("login_shot")
+    shot = job.get("loginshot")
     if shot:
         try:
             page.screenshot(path=str(shot))
             result["loginShot"] = str(shot)
         except Exception:  # noqa: BLE001
             pass
-    deadline = time.time() + float(job.get("wait_seconds") or 240)
-    logged_in = False
+    deadline = time.time() + float(job.get("waitseconds") or 240)
+    loggedin = False
     while time.time() < deadline:
         page.wait_for_timeout(2000)
         if "blog.naver.com" in page.url and "nidlogin" not in page.url:
-            logged_in = True
+            loggedin = True
             break
         try:
             cookies = page.context.cookies("https://www.naver.com")
         except Exception:  # noqa: BLE001
             cookies = []
         if any(cookie.get("name") == "NID_AUT" and cookie.get("value") for cookie in cookies):
-            logged_in = True
+            loggedin = True
             break
-    result.update({"ok": logged_in, "stage": "login", "loggedIn": logged_in, "url": page.url})
-    if not logged_in:
-        result["code"] = SESSION_EXPIRED
+    result.update({"ok": loggedin, "stage": "login", "loggedIn": loggedin, "url": page.url})
+    if not loggedin:
+        result["code"] = SESSIONEXPIRED
         result["error"] = "제한 시간 안에 로그인이 끝나지 않았습니다 — PC 앞에서 다시 시도하거나 확장으로 세션을 전달해 주세요"
     return result
 
 
-def _session_job(job: Mapping[str, Any]) -> dict[str, Any]:
+def sessionjob(job: Mapping[str, Any]) -> dict[str, Any]:
     """세션 파일 요약(+ 가능하면 HTTP 로그인 확인) — 값은 싣지 않는다."""
-    store = _store(job)
+    store = jobstore(job)
     try:
         state = store.load()
     except SessionError as error:
         return {"ok": False, "mode": "session", "code": error.code, "error": str(error)}
-    summary = cookie_summary(state)
+    summary = cookiesummary(state)
     result: dict[str, Any] = {
         "ok": True,
         "mode": "session",
         "found": bool(state),
-        "hasLogin": summary["has_login"],
+        "hasLogin": summary["haslogin"],
         "names": summary["names"],
         "cookies": summary["cookies"],
-        "expiresAt": summary["expires_at"],
+        "expiresAt": summary["expiresat"],
         "sessionFile": str(store.path),
     }
-    if summary["has_login"]:
-        cached = session_meta.read_meta(store.path, (state or {}).get("cookies"))
+    if summary["haslogin"]:
+        cached = sessionmeta.readmeta(store.path, (state or {}).get("cookies"))
         if cached:
             result["checked"] = {
                 "loggedIn": True,
-                "blogId": cached["blog_id"],
-                "nickName": cached["nick_name"],
+                "blogId": cached["blogid"],
+                "nickName": cached["nickname"],
                 "cached": True,
             }
         else:
             try:
-                checked = check_session(state, path=str(store.path), timeout=10.0)
+                checked = checksession(state, path=str(store.path), timeout=10.0)
                 result["checked"] = {
-                    "loggedIn": checked["logged_in"],
-                    "blogId": checked["blog_id"],
-                    "nickName": checked["nick_name"],
+                    "loggedIn": checked["loggedin"],
+                    "blogId": checked["blogid"],
+                    "nickName": checked["nickname"],
                 }
-                if checked["logged_in"] and checked["blog_id"]:
-                    session_meta.write_meta(store.path, state, checked["blog_id"], checked.get("nick_name"))
+                if checked["loggedin"] and checked["blogid"]:
+                    sessionmeta.writemeta(store.path, state, checked["blogid"], checked.get("nickname"))
             except ComponentError as error:
                 result["checked"] = {"loggedIn": None, "error": str(error), "code": error.code}
     return result
 
 
-def run_job(job: Mapping[str, Any]) -> dict[str, Any]:
+def runjob(job: Mapping[str, Any]) -> dict[str, Any]:
     mode = str(job.get("mode") or "editor")
-    blog_id = str(job.get("blog_id") or "").strip()
-    result: dict[str, Any] = {"ok": False, "mode": mode, "blogId": blog_id or None}
+    blogid = str(job.get("blogid") or "").strip()
+    result: dict[str, Any] = {"ok": False, "mode": mode, "blogId": blogid or None}
     if mode == "session":
-        return _session_job(job)
-    if not blog_id:
+        return sessionjob(job)
+    if not blogid:
         return {
             "ok": False,
             "mode": mode,
-            "code": BLOG_ID_MISSING,
+            "code": BLOGIDMISSING,
             "stage": "input",
-            "error": "블로그 아이디가 필요합니다 — job.blog_id 를 주세요",
+            "error": "블로그 아이디가 필요합니다 — job.blogid 를 주세요",
         }
 
     cookies: list[dict[str, Any]] = []
     if mode != "login":
         try:
-            state = _session_state(job)
+            state = sessionstate(job)
         except SessionError as error:
             result.update({"stage": "session", "code": error.code, "error": str(error)})
             return result
@@ -256,17 +256,17 @@ def run_job(job: Mapping[str, Any]) -> dict[str, Any]:
             result.update(
                 {
                     "stage": "session",
-                    "code": SESSION_MISSING,
+                    "code": SESSIONMISSING,
                     "error": "세션 파일이 없습니다 — 브라우저 확장으로 세션을 전달해 주세요",
                 }
             )
             return result
-        cookies = _session_cookies(job, state)
-        if not has_all_login(cookies):
+        cookies = sessioncookies(job, state)
+        if not hasalllogin(cookies):
             result.update(
                 {
                     "stage": "session",
-                    "code": SESSION_EXPIRED,
+                    "code": SESSIONEXPIRED,
                     "error": "살아 있는 로그인 쿠키(NID_AUT·NID_SES)가 없습니다 — 브라우저에서 다시 로그인해 주세요",
                 }
             )
@@ -275,15 +275,15 @@ def run_job(job: Mapping[str, Any]) -> dict[str, Any]:
     play = context = None
     page = None
     try:
-        play, context, page = _open_context(job, cookies)
-        page.goto(EDITOR_URL.format(blog_id=blog_id), wait_until="domcontentloaded",
-                  timeout=int(job.get("timeout_ms") or 60000))
-        page.wait_for_timeout(int(job.get("settle_ms") or 2500))
+        play, context, page = opencontext(job, cookies)
+        page.goto(EDITORURL.format(blogid=blogid), wait_until="domcontentloaded",
+                  timeout=int(job.get("timeoutms") or 60000))
+        page.wait_for_timeout(int(job.get("settlems") or 2500))
         result["url"] = page.url
         result["title"] = page.title()
         if "nid.naver.com" in page.url or "nidlogin" in page.url:
             result["stage"] = "login"
-            result["code"] = SESSION_EXPIRED
+            result["code"] = SESSIONEXPIRED
             result["error"] = (
                 "PC 크롬에 네이버 로그인이 없습니다 — 브라우저 확장으로 세션을 전달하거나 PC 크롬에서 로그인해 주세요"
             )
@@ -297,29 +297,29 @@ def run_job(job: Mapping[str, Any]) -> dict[str, Any]:
             })
             return result
         if mode == "login":
-            return _login(job, page, result)
+            return login(job, page, result)
 
         publisher = NaverBlogPublisher(
-            blog_id,
+            blogid,
             page=page,
             font=str(job.get("font") or "nanumgothic"),
-            stage_options=job.get("stage_options") or {},
-            dwell_seconds=int(job.get("dwell_seconds") or 0),
+            stageoptions=job.get("stageoptions") or {},
+            dwellseconds=int(job.get("dwellseconds") or 0),
         )
-        publisher.open_editor()
-        document = _document(job.get("document"))
+        publisher.openeditor()
+        document = asdocument(job.get("document"))
         images = dict(job.get("images") or {})
         published = publisher.run(
             document,
-            _plan(job),
+            plan(job),
             images=images or None,
             title=str(job.get("title") or ""),
             prepare=bool(job.get("prepare", True)),
         )
-        result.update(published.to_dict())
+        result.update(published.todict())
         result["stage"] = "done"
-        result["stageDetail"] = publisher.last_stage
-        result["profile"] = str(job.get("profile_dir") or "")
+        result["stageDetail"] = publisher.laststage
+        result["profile"] = str(job.get("profiledir") or "")
         return result
     except PublishBlocked as error:
         result.update({"ok": False, "stage": "blocked", "code": error.code, "error": str(error)})
@@ -366,7 +366,7 @@ def main(argv: list[str] | None = None) -> int:
     if not args.job:
         parser.error("--job 이 필요합니다")
     job = json.loads(Path(args.job).read_text(encoding="utf-8-sig"))
-    result = run_job(job)
+    result = runjob(job)
     text = json.dumps(result, ensure_ascii=False, indent=1)
     target = args.result or job.get("result")
     if target:

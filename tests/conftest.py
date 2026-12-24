@@ -6,7 +6,7 @@ from typing import Any, Callable
 
 import pytest
 
-from components.content import fill as fill_module
+from components.content import fill as fillmodule
 from components.content.theme import Theme
 
 
@@ -16,13 +16,13 @@ def theme() -> Theme:
 
 
 @pytest.fixture()
-def simple_document(theme: Theme) -> dict[str, Any]:
+def simpledocument(theme: Theme) -> dict[str, Any]:
     content = {
         "title": "테스트 글",
         "texts": ["첫째 칸 본문", "둘째 칸 본문", "셋째 칸 본문"],
         "images": [[{"url": "https://example.com/a.png", "width": 1200, "height": 800}]],
     }
-    return fill_module.fill("simple", content, theme=theme).document
+    return fillmodule.fill("simple", content, theme=theme).document
 
 
 class FakePage:
@@ -50,5 +50,5 @@ class FakePage:
     def scripts(self, needle: str) -> list[Any]:
         return [arg for script, arg in self.calls if needle in script]
 
-    def script_for(self, needle: str) -> str | None:
-        return next((script for script, _ in self.calls if needle in script), None)
+    def scriptfor(self, needle: str) -> str | None:
+        return next((script for script, unused in self.calls if needle in script), None)

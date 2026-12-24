@@ -7,7 +7,7 @@ blocks:
   - text
   - image
   - text
-  - quote(default_center)
+  - quote(defaultcenter)
   - text(section)
   - image
   - text

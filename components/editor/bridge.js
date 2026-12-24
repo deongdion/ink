@@ -2,14 +2,14 @@
  * components 브라우저 브릿지 — 네이버 글쓰기 화면 안에서만 도는 순수 JS.
  *
  * 사용자 PC·크롬 확장이 필요 없다. 피클의 browser_evaluate(또는 Playwright의
- * page.evaluate)로 이 파일을 한 번 실행해 두면 window.__NB 가 생기고, 그 뒤로는
- * __NB.* 함수만 부르면 된다. chrome.* API 는 하나도 쓰지 않는다.
+ * page.evaluate)로 이 파일을 한 번 실행해 두면 window.nbBridge 가 생기고, 그 뒤로는
+ * nbBridge.* 함수만 부르면 된다. chrome.* API 는 하나도 쓰지 않는다.
  *
  * 편집기는 보통 iframe(name="mainFrame") 안에 살고 SmartEditor 는 그 프레임의
  * 자바스크립트다. 다만 postwrite 로 바로 열면 iframe 없이 최상위 창에 그대로
  * 뜨는 경우가 있어, 이 파일은 **페이지에서도, 프레임 안에서도** 스스로 문맥을
  * 찾는다(ctx). 같은 출처(blog.naver.com)라 contentDocument 로
- * 닿는다 — 닿지 않으면 stage "frame-cross" 로 알린다.
+ * 닿는다 — 닿지 않으면 stage "framecross" 로 알린다.
  *
  * 이 파일은 components/editor/src/*.js 를 components/editor/build.py 가 이어붙인
  * 산출물이다. 고칠 때는 src 쪽을 고치고 `python -m components.editor.build` 를 돌린다.
@@ -99,7 +99,7 @@
     calendarPollMs: 120
   };
 
-  var STAGE_DEFAULTS = {
+  var stageDefaults = {
     startDelayMin: 280,
     startDelayMax: 1200,
     stepMin: 160,
@@ -143,24 +143,24 @@
       // postwrite 로 바로 열면 편집기가 iframe 없이 최상위 창에 바로 뜨는 경우가 있다.
       // 그때도 SmartEditor 는 window 에 있으므로 같은 자리에서 준비 상태를 답한다.
       var top = null;
-      try { top = window.SmartEditor; } catch (e) { return { ready: false, stage: 'page-cross' }; }
-      if (!top) return { ready: false, stage: 'page-' + document.readyState, framed: false };
+      try { top = window.SmartEditor; } catch (e) { return { ready: false, stage: 'pagecross' }; }
+      if (!top) return { ready: false, stage: 'page' + document.readyState, framed: false };
       var topEditor = se();
       return {
         ready: Boolean(topEditor && topEditor._documentService),
-        stage: topEditor ? 'editor' : 'se-loaded',
+        stage: topEditor ? 'editor' : 'seloaded',
         framed: false
       };
     }
     var win = null;
-    try { win = frame.contentWindow; } catch (e) { return { ready: false, stage: 'frame-cross', framed: true }; }
+    try { win = frame.contentWindow; } catch (e) { return { ready: false, stage: 'framecross', framed: true }; }
     if (!win || !win.SmartEditor) {
       var inner = '?';
       try { inner = frame.contentDocument ? frame.contentDocument.readyState : '?'; } catch (e) {}
       return { ready: false, stage: 'frame-' + inner, framed: true };
     }
     var ed = se();
-    return { ready: Boolean(ed && ed._documentService), stage: ed ? 'editor' : 'se-loaded', framed: true };
+    return { ready: Boolean(ed && ed._documentService), stage: ed ? 'editor' : 'seloaded', framed: true };
   }
 
   function dismiss() {
@@ -267,7 +267,7 @@
   function toRecord(image, key) {
     return {
       src: key || '',
-      src_requested: key || '',
+      srcRequested: key || '',
       url: image.src,
       path: image.path || '',
       domain: image.domain || 'https://blogfiles.pstatic.net',
@@ -437,13 +437,13 @@
     var ds = ed._documentService;
     var opts = options || {};
     var pick = function (value, fallback) { return value === undefined || value === null ? fallback : value; };
-    var startMin = pick(opts.startDelayMin, STAGE_DEFAULTS.startDelayMin);
-    var startMax = pick(opts.startDelayMax, STAGE_DEFAULTS.startDelayMax);
-    var stepMin = pick(opts.stepMin, STAGE_DEFAULTS.stepMin);
-    var stepMax = pick(opts.stepMax, STAGE_DEFAULTS.stepMax);
-    var dwellMs = pick(opts.dwellMs, STAGE_DEFAULTS.dwellMs);
-    var wantChunks = Math.max(2, Math.min(9, pick(opts.chunks, STAGE_DEFAULTS.chunks)));
-    var typeChars = pick(opts.typeChars, STAGE_DEFAULTS.typeChars);
+    var startMin = pick(opts.startDelayMin, stageDefaults.startDelayMin);
+    var startMax = pick(opts.startDelayMax, stageDefaults.startDelayMax);
+    var stepMin = pick(opts.stepMin, stageDefaults.stepMin);
+    var stepMax = pick(opts.stepMax, stageDefaults.stepMax);
+    var dwellMs = pick(opts.dwellMs, stageDefaults.dwellMs);
+    var wantChunks = Math.max(2, Math.min(9, pick(opts.chunks, stageDefaults.chunks)));
+    var typeChars = pick(opts.typeChars, stageDefaults.typeChars);
     var rnd = function (a, b) { return a + Math.random() * (b - a); };
     var started = Date.now();
     var stats = { chunks: 0, keys: 0, mouse: 0, scrolls: 0, clicks: 0, typed: 0 };
@@ -788,13 +788,13 @@
       };
     }
     var pick = hits[0].li;
-    pick.setAttribute('data-nb-pick', '1');
+    pick.setAttribute('datanbpick', '1');
     (pick.querySelector('label') || pick).click();
     return { ok: true, picked: how };
   }
 
   function stepPicked(plan, arg) {
-    var radio = DF.querySelector('[data-nb-pick] input');
+    var radio = DF.querySelector('[datanbpick] input');
     var shown = dNorm(categoryButton() && categoryButton().textContent);
     var done = Boolean(radio && radio.checked) || shown === plan.category
       || shown.slice(-plan.category.length - 1) === ' ' + plan.category
@@ -1028,7 +1028,7 @@
     return { ok: true };
   }
 
-  var DIALOG_STEPS = {
+  var dialogSteps = {
     'open': stepOpen,
     'dialog?': stepDialogOpen,
     'menu': stepMenu,
@@ -1059,7 +1059,7 @@
   };
 
   function editorDialogStep(step, plan, arg) {
-    var handler = DIALOG_STEPS[step];
+    var handler = dialogSteps[step];
     if (!handler) return { error: '알 수 없는 단계: ' + step };
     var c = ctx();
     var fd = c.doc, fw = c.win;
@@ -1295,7 +1295,7 @@
   }
 
   // ===== api.js =====
-  window.__NB = {
+  window.nbBridge = {
     version: VERSION,
     probe: probe,
     dismiss: dismiss,

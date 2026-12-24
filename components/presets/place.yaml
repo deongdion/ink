@@ -11,5 +11,5 @@ blocks:
   - text(section)
   - image
   - text
-  - quote(default_center)
+  - quote(defaultcenter)
   - hashtags

@@ -18,9 +18,9 @@
 
 바꾸는 길은 셋이다 — 무엇이든 같은 결과가 된다.
 
-* Python: ``Theme(font_family="nanumgothic", body_size="fs15")``
+* Python: ``Theme(fontfamily="nanumgothic", bodysize="fs15")``
 * 파일:   ``Theme.load("theme.yaml")`` (YAML/JSON)
-* 이름:   ``Theme.load("classic")`` · ``load_theme("classic", {"body_size": "fs15"})``
+* 이름:   ``Theme.load("classic")`` · ``loadtheme("classic", {"bodysize": "fs15"})``
 
 테마는 **채우기 전에** 템플릿의 ``textStyle`` 로 들어가고(소제목·본문 크기),
 **채운 뒤에** ``apply()`` 로 색·표·정렬을 입힌다. 문서 모델에 없는 값(표 테두리
@@ -46,8 +46,8 @@ ALIGNS = ("left", "center", "right")
 class ThemeError(ComponentError, ValueError):
     """테마 값이 잘못됐을 때."""
 
-    code = "TEMPLATE_INVALID"
-    exit_code = 2
+    code = "TEMPLATEINVALID"
+    exitcode = 2
 
 
 @dataclass(frozen=True)
@@ -57,92 +57,92 @@ class Theme:
     name: str = "default"
     description: str = "네이버 스마트에디터 ONE 기본에 가까운 무난한 스타일"
     # 서체
-    font_family: str = "nanumsquare"
+    fontfamily: str = "nanumsquare"
     # 크기 (SE 글자 크기 코드)
-    post_title_size: str | None = None  # 문서 제목 — None 이면 편집기 기본
-    title_size: str = "fs24"  # 본문 속 섹션 제목
-    head_size: str = "fs19"  # 소제목
-    body_size: str = "fs15"
-    note_size: str = "fs13"
-    tiny_size: str = "fs11"  # 빈 줄
+    posttitlesize: str | None = None  # 문서 제목 — None 이면 편집기 기본
+    titlesize: str = "fs24"  # 본문 속 섹션 제목
+    headsize: str = "fs19"  # 소제목
+    bodysize: str = "fs15"
+    notesize: str = "fs13"
+    tinysize: str = "fs11"  # 빈 줄
     # 색
-    text_color: str = "#000000"
-    muted_color: str = "#666666"
-    highlight_bg: str = "#fff3c4"
-    highlight_color: str = "#000000"
-    strong_color: str = "#2563eb"  # **강조**
+    textcolor: str = "#000000"
+    mutedcolor: str = "#666666"
+    highlightbg: str = "#fff3c4"
+    highlightcolor: str = "#000000"
+    strongcolor: str = "#2563eb"  # **강조**
     # 표
-    table_border_color: str = "#e5e5e5"
-    table_header_bg: str = "#f2f2f2"
-    table_header_color: str = "#000000"
-    table_cell_color: str = "#333333"
-    table_cell_height: int = 40
+    tablebordercolor: str = "#e5e5e5"
+    tableheaderbg: str = "#f2f2f2"
+    tableheadercolor: str = "#000000"
+    tablecellcolor: str = "#333333"
+    tablecellheight: int = 40
     # 레이아웃
-    quote_layout: str = "default_center"
-    line_layout: str = "line5"
-    image_align: str = "center"
-    title_align: str = "left"
-    heading_align: str = "left"
-    heading_bold: bool = True
-    heading_number: bool = False
-    body_align: str = "left"
-    link_size: str | None = None
-    link_color: str | None = None
+    quotelayout: str = "defaultcenter"
+    linelayout: str = "line5"
+    imagealign: str = "center"
+    titlealign: str = "left"
+    headingalign: str = "left"
+    headingbold: bool = True
+    headingnumber: bool = False
+    bodyalign: str = "left"
+    linksize: str | None = None
+    linkcolor: str | None = None
 
     # -- 검증 --------------------------------------------------------------
     def __post_init__(self) -> None:
-        for field in ("post_title_size", "title_size", "head_size", "body_size", "note_size", "tiny_size", "link_size"):
+        for field in ("posttitlesize", "titlesize", "headsize", "bodysize", "notesize", "tinysize", "linksize"):
             value = getattr(self, field)
-            if value is not None and value not in blocks.HEAD_SIZES:
-                raise ThemeError(f"{field} 는 {', '.join(blocks.HEAD_SIZES)} 중 하나입니다: {value!r}")
+            if value is not None and value not in blocks.HEADSIZES:
+                raise ThemeError(f"{field} 는 {', '.join(blocks.HEADSIZES)} 중 하나입니다: {value!r}")
         for field in (
-            "text_color",
-            "muted_color",
-            "highlight_bg",
-            "highlight_color",
-            "strong_color",
-            "table_border_color",
-            "table_header_bg",
-            "table_header_color",
-            "table_cell_color",
-            "link_color",
+            "textcolor",
+            "mutedcolor",
+            "highlightbg",
+            "highlightcolor",
+            "strongcolor",
+            "tablebordercolor",
+            "tableheaderbg",
+            "tableheadercolor",
+            "tablecellcolor",
+            "linkcolor",
         ):
             value = getattr(self, field)
             if value is not None and not COLOR.match(str(value)):
                 raise ThemeError(f"{field} 는 #rgb 또는 #rrggbb 색입니다: {value!r}")
-        for field in ("title_align", "heading_align", "body_align", "image_align"):
+        for field in ("titlealign", "headingalign", "bodyalign", "imagealign"):
             value = getattr(self, field)
             if value not in ALIGNS:
                 raise ThemeError(f"{field} 는 {', '.join(ALIGNS)} 중 하나입니다: {value!r}")
-        if self.table_cell_height <= 0:
-            raise ThemeError("table_cell_height 는 1 이상이어야 합니다")
+        if self.tablecellheight <= 0:
+            raise ThemeError("tablecellheight 는 1 이상이어야 합니다")
 
     # -- 템플릿에 넘기는 값 -------------------------------------------------
     @property
-    def text_style(self) -> dict[str, Any]:
+    def textstyle(self) -> dict[str, Any]:
         """채우기 엔진이 읽는 ``textStyle`` — 소제목·섹션·본문 크기와 서체."""
         return {
-            "fontSize": self.body_size,
-            "fontFamily": self.font_family,
-            "align": self.body_align,
-            "headingSize": self.head_size,
-            "headingBold": "1" if self.heading_bold else "0",
-            "headingAlign": self.heading_align,
-            "headingNumber": "1" if self.heading_number else "0",
-            "sectionSize": self.title_size,
+            "fontSize": self.bodysize,
+            "fontFamily": self.fontfamily,
+            "align": self.bodyalign,
+            "headingSize": self.headsize,
+            "headingBold": "1" if self.headingbold else "0",
+            "headingAlign": self.headingalign,
+            "headingNumber": "1" if self.headingnumber else "0",
+            "sectionSize": self.titlesize,
             "sectionBold": "1",
-            "sectionAlign": self.heading_align,
-            "noteSize": self.note_size,
-            "noteColor": self.muted_color,
+            "sectionAlign": self.headingalign,
+            "noteSize": self.notesize,
+            "noteColor": self.mutedcolor,
         }
 
     @property
-    def note_marks(self) -> tuple[tuple[str, dict[str, Any]], ...]:
+    def notemarks(self) -> tuple[tuple[str, dict[str, Any]], ...]:
         """``==형광펜==`` · ``++제목++`` · ``**강조**`` 의 색을 테마에 맞춘다."""
         return (
-            ("++", {"fontSizeCode": self.note_size, "color": self.text_color, "bold": True}),
-            ("==", {"backgroundColor": self.highlight_bg, "color": self.highlight_color, "bold": True}),
-            ("**", {"color": self.strong_color, "bold": True}),
+            ("++", {"fontSizeCode": self.notesize, "color": self.textcolor, "bold": True}),
+            ("==", {"backgroundColor": self.highlightbg, "color": self.highlightcolor, "bold": True}),
+            ("**", {"color": self.strongcolor, "bold": True}),
         )
 
     def pinned(self, slot: str, pinned: str | None) -> str | None:
@@ -150,9 +150,9 @@ class Theme:
         if pinned:
             return pinned
         if slot == "quote":
-            return self.quote_layout
+            return self.quotelayout
         if slot == "line":
-            return self.line_layout
+            return self.linelayout
         return None
 
     # -- 문서에 입히기 ------------------------------------------------------
@@ -162,39 +162,39 @@ class Theme:
         이미 값이 있는 자리는 건드리지 않는다 — 콘텐츠가 고른 형광펜 색,
         템플릿이 정한 크기가 테마보다 우선이다.
         """
-        components = [self._component(component) for component in document.get("components") or []]
+        components = [self.rendercomponent(component) for component in document.get("components") or []]
         return {**document, "components": components}
 
-    def _component(self, component: dict[str, Any]) -> dict[str, Any]:
+    def rendercomponent(self, component: dict[str, Any]) -> dict[str, Any]:
         ctype = component.get("@ctype")
         out = dict(component)
         if ctype == "documentTitle":
-            out["title"] = self._paragraphs(out.get("title"), size=self.post_title_size, align=self.title_align)
-        elif ctype == "text" and not self._is_note(out):
-            out["value"] = self._paragraphs(out.get("value"), size=self.body_size, align=self.body_align)
+            out["title"] = self.styleparagraphs(out.get("title"), size=self.posttitlesize, align=self.titlealign)
+        elif ctype == "text" and not self.isnote(out):
+            out["value"] = self.styleparagraphs(out.get("value"), size=self.bodysize, align=self.bodyalign)
         elif ctype == "text":
-            out["value"] = self._paragraphs(out.get("value"), size=self.note_size, align=None, color=self.muted_color)
+            out["value"] = self.styleparagraphs(out.get("value"), size=self.notesize, align=None, color=self.mutedcolor)
         elif ctype == "quotation":
-            out["value"] = self._paragraphs(out.get("value"), size=self.body_size, align=None)
+            out["value"] = self.styleparagraphs(out.get("value"), size=self.bodysize, align=None)
             if out.get("source"):
-                out["source"] = self._paragraphs(out.get("source"), size=self.note_size, align=None, color=self.muted_color)
+                out["source"] = self.styleparagraphs(out.get("source"), size=self.notesize, align=None, color=self.mutedcolor)
         elif ctype == "table":
-            out["rows"] = [self._row(row, index == 0) for index, row in enumerate(out.get("rows") or [])]
+            out["rows"] = [self.stylerow(row, index == 0) for index, row in enumerate(out.get("rows") or [])]
         elif ctype == "image":
-            out["align"] = out.get("align") or self.image_align
+            out["align"] = out.get("align") or self.imagealign
         return out
 
-    def _is_note(self, component: dict[str, Any]) -> bool:
+    def isnote(self, component: dict[str, Any]) -> bool:
         """각주 블럭인가 — 첫 글자 노드가 각주 크기/색을 이미 들고 있으면 그렇다."""
         for paragraph in component.get("value") or []:
             for node in paragraph.get("nodes") or []:
                 style = node.get("style") or {}
-                if style.get("fontSizeCode") == self.note_size or style.get("color") == self.muted_color:
+                if style.get("fontSizeCode") == self.notesize or style.get("color") == self.mutedcolor:
                     return True
                 return False
         return False
 
-    def _paragraphs(
+    def styleparagraphs(
         self,
         paragraphs: Any,
         *,
@@ -210,32 +210,32 @@ class Theme:
                 style["align"] = align
             if style:
                 item["style"] = style
-            item["nodes"] = [self._node(node, size=size, color=color) for node in item.get("nodes") or []]
+            item["nodes"] = [self.stylenode(node, size=size, color=color) for node in item.get("nodes") or []]
             out.append(item)
         return out
 
-    def _node(self, node: Mapping[str, Any], *, size: str | None, color: str | None) -> dict[str, Any]:
+    def stylenode(self, node: Mapping[str, Any], *, size: str | None, color: str | None) -> dict[str, Any]:
         out = dict(node)
         style = dict(out.get("style") or {})
-        style.setdefault("fontFamily", self.font_family)
+        style.setdefault("fontFamily", self.fontfamily)
         if size and not style.get("fontSizeCode"):
             style["fontSizeCode"] = size
         if not style.get("color"):
-            style["color"] = color or self.text_color
+            style["color"] = color or self.textcolor
         out["style"] = style
         return out
 
-    def _row(self, row: Mapping[str, Any], header: bool) -> dict[str, Any]:
+    def stylerow(self, row: Mapping[str, Any], header: bool) -> dict[str, Any]:
         cells = []
         for cell in row.get("cells") or []:
             item = dict(cell)
             if header:
-                item["backgroundColor"] = self.table_header_bg
-            item["value"] = self._paragraphs(
+                item["backgroundColor"] = self.tableheaderbg
+            item["value"] = self.styleparagraphs(
                 item.get("value"),
-                size=self.body_size,
+                size=self.bodysize,
                 align=None,
-                color=self.table_header_color if header else self.table_cell_color,
+                color=self.tableheadercolor if header else self.tablecellcolor,
             )
             if header:
                 for paragraph in item["value"]:
@@ -245,40 +245,40 @@ class Theme:
         return {**row, "cells": cells}
 
     # -- 저장·불러오기 ------------------------------------------------------
-    def to_dict(self) -> dict[str, Any]:
+    def todict(self) -> dict[str, Any]:
         return {field.name: getattr(self, field.name) for field in fields(self)}
 
-    def to_json(self, *, indent: int = 2) -> str:
-        return json.dumps(self.to_dict(), ensure_ascii=False, indent=indent)
+    def tojson(self, *, indent: int = 2) -> str:
+        return json.dumps(self.todict(), ensure_ascii=False, indent=indent)
 
-    def to_yaml(self) -> str:
+    def toyaml(self) -> str:
         import yaml
 
-        return yaml.safe_dump(self.to_dict(), allow_unicode=True, sort_keys=False)
+        return yaml.safe_dump(self.todict(), allow_unicode=True, sort_keys=False)
 
     def save(self, path: str | Path) -> Path:
         path = Path(path)
-        text = self.to_yaml() if path.suffix.lower() in (".yaml", ".yml") else self.to_json()
+        text = self.toyaml() if path.suffix.lower() in (".yaml", ".yml") else self.tojson()
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
         return path
 
-    def with_values(self, **values: Any) -> "Theme":
-        """일부 값만 바꾼 테마 — ``theme.with_values(body_size="fs15")``."""
+    def withvalues(self, **values: Any) -> "Theme":
+        """일부 값만 바꾼 테마 — ``theme.withvalues(bodysize="fs15")``."""
         return replace(self, **values)
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any], *, strict: bool = False) -> "Theme":
+    def fromdict(cls, data: Mapping[str, Any], *, strict: bool = False) -> "Theme":
         allowed = {field.name for field in fields(cls)}
         unknown = set(data) - allowed
         if unknown and strict:
             raise ThemeError(f"모르는 테마 값: {', '.join(sorted(unknown))}")
         values = {key: value for key, value in data.items() if key in allowed}
-        for key in ("heading_bold", "heading_number"):
+        for key in ("headingbold", "headingnumber"):
             if key in values and isinstance(values[key], str):
                 values[key] = values[key].lower() in ("1", "true", "yes", "y")
-        if "table_cell_height" in values:
-            values["table_cell_height"] = int(values["table_cell_height"])
+        if "tablecellheight" in values:
+            values["tablecellheight"] = int(values["tablecellheight"])
         return cls(**values)
 
     @classmethod
@@ -289,10 +289,10 @@ class Theme:
         if source is None:
             return cls.default()
         if isinstance(source, Mapping):
-            return cls.from_dict(source)
+            return cls.fromdict(source)
         text = str(source)
         if text in PRESETS:
-            return cls.from_dict(PRESETS[text])
+            return cls.fromdict(PRESETS[text])
         path = Path(text)
         if not path.exists():
             raise ThemeError(f"테마를 찾을 수 없습니다: '{text}' — 있는 이름: {', '.join(PRESETS)}")
@@ -300,7 +300,7 @@ class Theme:
         data = json.loads(raw) if path.suffix.lower() == ".json" else __import__("yaml").safe_load(raw)
         if not isinstance(data, Mapping):
             raise ThemeError(f"테마 파일이 사전이 아닙니다: {path}")
-        return cls.from_dict(data)
+        return cls.fromdict(data)
 
     @classmethod
     def default(cls) -> "Theme":
@@ -310,51 +310,51 @@ class Theme:
     @classmethod
     def classic(cls) -> "Theme":
         """nanumgothic · 연한 회색 표 — 예전 블로그 기본에 가까운 모양."""
-        return cls.from_dict(PRESETS["classic"])
+        return cls.fromdict(PRESETS["classic"])
 
 
 PRESETS: dict[str, dict[str, Any]] = {
-    "default": Theme().to_dict(),
+    "default": Theme().todict(),
     "classic": {
         "name": "classic",
         "description": "nanumgothic · 무난한 회색 — 예전 블로그 기본 모양",
-        "font_family": "nanumgothic",
-        "title_size": "fs24",
-        "head_size": "fs19",
-        "body_size": "fs15",
-        "note_size": "fs13",
-        "text_color": "#333333",
-        "muted_color": "#666666",
-        "highlight_bg": "#FEF3C7",
-        "highlight_color": "#333333",
-        "table_border_color": "#e5e5e5",
-        "table_header_bg": "#f7f7f7",
-        "table_header_color": "#333333",
-        "table_cell_color": "#444444",
-        "table_cell_height": 40,
-        "quote_layout": "quotation_line",
-        "line_layout": "line5",
-        "image_align": "center",
-        "title_align": "left",
-        "heading_align": "left",
-        "heading_bold": True,
-        "heading_number": False,
-        "body_align": "left",
+        "fontfamily": "nanumgothic",
+        "titlesize": "fs24",
+        "headsize": "fs19",
+        "bodysize": "fs15",
+        "notesize": "fs13",
+        "textcolor": "#333333",
+        "mutedcolor": "#666666",
+        "highlightbg": "#FEF3C7",
+        "highlightcolor": "#333333",
+        "tablebordercolor": "#e5e5e5",
+        "tableheaderbg": "#f7f7f7",
+        "tableheadercolor": "#333333",
+        "tablecellcolor": "#444444",
+        "tablecellheight": 40,
+        "quotelayout": "quotationline",
+        "linelayout": "line5",
+        "imagealign": "center",
+        "titlealign": "left",
+        "headingalign": "left",
+        "headingbold": True,
+        "headingnumber": False,
+        "bodyalign": "left",
     },
 }
 
-def load_theme(source: Any = None, overrides: Mapping[str, Any] | None = None) -> Theme:
+def loadtheme(source: Any = None, overrides: Mapping[str, Any] | None = None) -> Theme:
     """테마 하나 불러오고 ``overrides`` 를 덮어쓴다."""
     theme = Theme.load(source)
     if overrides:
-        values = theme.to_dict()
+        values = theme.todict()
         values.update({key: value for key, value in overrides.items() if value is not None})
-        theme = Theme.from_dict(values)
+        theme = Theme.fromdict(values)
     return theme
 
 
-def parse_override(items: list[str] | None) -> dict[str, Any]:
-    """``["body_size=fs15", "text_color=#222"]`` → 사전."""
+def parseoverride(items: list[str] | None) -> dict[str, Any]:
+    """``["bodysize=fs15", "textcolor=#222"]`` → 사전."""
     out: dict[str, Any] = {}
     for item in items or []:
         if "=" not in item:

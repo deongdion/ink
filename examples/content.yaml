@@ -12,7 +12,7 @@ texts:
 - 궁금한 점은 댓글로 남겨 주세요.
 quotes:
 - text: 출발 전 항공사 안내 한 번만 더 확인하면 대부분의 문제는 피할 수 있어요.
-  style: default_center
+  style: defaultcenter
 tables:
 - - - 항목
     - 기내
@@ -35,7 +35,7 @@ images:
 - - url: ./photo.jpg
     width: 1200
     height: 800
-- - url: ./photo-2.jpg
+- - url: ./photo2.jpg
     width: 1200
     height: 800
 textStyle:

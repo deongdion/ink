@@ -78,7 +78,7 @@
     calendarPollMs: 120
   };
 
-  var STAGE_DEFAULTS = {
+  var stageDefaults = {
     startDelayMin: 280,
     startDelayMax: 1200,
     stepMin: 160,

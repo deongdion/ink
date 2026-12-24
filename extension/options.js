@@ -3,6 +3,27 @@
   "use strict";
   const $ = (id) => document.getElementById(id);
 
+  // From BloubAgent/client src/platform/press.ts: a quick click still shows the press.
+  const minHold = 140;
+
+  function watchPresses() {
+    document.addEventListener("pointerdown", ({ button, target }) => {
+      const pressed = button === 0 && target instanceof Element ? target.closest("button:enabled") : null;
+      if (!pressed) return;
+      const since = performance.now();
+      pressed.style.setProperty("--pressedwidth", `${pressed.offsetWidth}`);
+      pressed.style.setProperty("--pressedheight", `${pressed.offsetHeight}`);
+      pressed.dataset.pressed = "";
+      const letGo = () => {
+        removeEventListener("pointerup", letGo);
+        removeEventListener("pointercancel", letGo);
+        setTimeout(() => { delete pressed.dataset.pressed; }, Math.max(0, minHold - (performance.now() - since)));
+      };
+      addEventListener("pointerup", letGo);
+      addEventListener("pointercancel", letGo);
+    });
+  }
+
   function setStatus(text, bad) {
     const el = $("status");
     el.textContent = text;
@@ -44,5 +65,6 @@
     });
   });
 
+  watchPresses();
   load();
 })();

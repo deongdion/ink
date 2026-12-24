@@ -21,7 +21,7 @@
 1. PC에서 페어링 토큰을 만든다 — **토큰 원문은 파일에만** 있다.
    ```python
    from components import session
-   session.pair()          # 토큰 파일: %LOCALAPPDATA%\nbcomponents\receiver-token (Unix ~/.config/nbcomponents/receiver-token)
+   session.pair()          # 토큰 파일: %LOCALAPPDATA%\nbcomponents\receivertoken (Unix ~/.config/nbcomponents/receivertoken)
    ```
 2. PC에서 수신기를 띄운다(또는 PC 발행/확인 때 자동 기동).
    ```python
@@ -54,14 +54,17 @@ Content-Type: application/json
  ]}
 ```
 
+확장 UI 는 BloubAgent/client 의 디자인 토큰(색·라운드·그림자·모션, 버튼 누름 `data-pressed` 스케일)을 옮겨
+다크/라이트(`prefers-color-scheme`)로 그립니다. `popup.css` 하나를 팝업과 옵션이 함께 씁니다.
+
 수신기는 `Host`(127.0.0.1/localhost)·`Origin`(chrome-extension)··`Bearer` 토큰·8KB 제한·허용 쿠키
-(NID_AUT·NID_SES 둘 다, 만료 안 됨)를 확인한 뒤 `storage_state.json`(0600, 원자적)으로 저장하고
+(NID_AUT·NID_SES 둘 다, 만료 안 됨)를 확인한 뒤 `state.json`(0600, 원자적)으로 저장하고
 값 없이 `{ok, savedAt, hasLogin, names, expiresAt}` 만 돌려준다.
 
 ## 파일
 
 - `manifest.json` — MV3, 최소 권한
 - `background.js` — 서비스 워커: 쿠키 변경 감지(2.5초 디바운스) + 전달 + 상태 메시지
-- `popup.html/.js/.css` — 상태 표시 + `지금 전달`
-- `options.html/.js` — 수신기 주소(loopback 고정)·페어링 토큰 저장
+- `popup.html/.js/.css` — 상태 표시 + `지금 전달` (공용 디자인 토큰·애니메이션은 `popup.css`)
+- `options.html/.js` — 수신기 주소(loopback 고정)·페어링 토큰 저장 (`popup.css` 공유)
 - `icons/` — 16/48/128 PNG

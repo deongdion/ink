@@ -18,19 +18,19 @@ from typing import Iterator
 ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 
 
-def se_id(prefix: str = "SE") -> str:
+def seid(prefix: str = "SE") -> str:
     """``SE-<uuid4>`` — 블럭 하나에 붙는 새 id."""
     return f"{prefix}-{uuid.uuid4()}"
 
 
-def document_id(now_ms: int | None = None) -> str:
+def documentid(nowms: int | None = None) -> str:
     """문서 id — epoch(ms) base32 10자리 + 무작위 16자리."""
-    ms = int(time.time() * 1000) if now_ms is None else int(now_ms)
+    ms = int(time.time() * 1000) if nowms is None else int(nowms)
     stamp = ""
-    for _ in range(10):
+    for unused in range(10):
         stamp = ALPHABET[ms % 32] + stamp
         ms //= 32
-    tail = "".join(ALPHABET[uuid.uuid4().int % 32] for _ in range(16))
+    tail = "".join(ALPHABET[uuid.uuid4().int % 32] for unused in range(16))
     return stamp + tail
 
 
@@ -42,10 +42,10 @@ class IdSerial:
     """
 
     def __init__(self) -> None:
-        self._next = count(1)
+        self.counter = count(1)
 
     def __call__(self, prefix: str) -> str:
-        return f"SE-{prefix}-{next(self._next)}"
+        return f"SE-{prefix}-{next(self.counter)}"
 
     def many(self, prefix: str) -> Iterator[str]:
         while True:

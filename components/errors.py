@@ -12,30 +12,30 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
-EXIT_OK = 0
-EXIT_ERROR = 1
-EXIT_USAGE = 2
-EXIT_BLOCKED = 3
+EXITOK = 0
+EXITERROR = 1
+EXITUSAGE = 2
+EXITBLOCKED = 3
 
 #: 설계에 고정한 에러 코드
-BLOG_ID_MISSING = "BLOG_ID_MISSING"
-TEMPLATE_INVALID = "TEMPLATE_INVALID"
-CONTENT_INVALID = "CONTENT_INVALID"
-SESSION_MISSING = "SESSION_MISSING"
-SESSION_EXPIRED = "SESSION_EXPIRED"
-IMAGE_MISSING = "IMAGE_MISSING"
-IMAGE_UPLOAD_FAILED = "IMAGE_UPLOAD_FAILED"
-CATEGORY_NOT_FOUND = "CATEGORY_NOT_FOUND"
-VISIBILITY_NOT_FOUND = "VISIBILITY_NOT_FOUND"
-SCHEDULE_INVALID = "SCHEDULE_INVALID"
-PUBLISH_BLOCKED = "PUBLISH_BLOCKED"
-PLAYWRIGHT_MISSING = "PLAYWRIGHT_MISSING"
-PC_AGENT_UNREACHABLE = "PC_AGENT_UNREACHABLE"
-PC_JOB_FAILED = "PC_JOB_FAILED"
-RECEIVER_AUTH_FAILED = "RECEIVER_AUTH_FAILED"
-RECEIVER_BAD_PAYLOAD = "RECEIVER_BAD_PAYLOAD"
+BLOGIDMISSING = "BLOGIDMISSING"
+TEMPLATEINVALID = "TEMPLATEINVALID"
+CONTENTINVALID = "CONTENTINVALID"
+SESSIONMISSING = "SESSIONMISSING"
+SESSIONEXPIRED = "SESSIONEXPIRED"
+IMAGEMISSING = "IMAGEMISSING"
+IMAGEUPLOADFAILED = "IMAGEUPLOADFAILED"
+CATEGORYNOTFOUND = "CATEGORYNOTFOUND"
+VISIBILITYNOTFOUND = "VISIBILITYNOTFOUND"
+SCHEDULEINVALID = "SCHEDULEINVALID"
+PUBLISHBLOCKED = "PUBLISHBLOCKED"
+PLAYWRIGHTMISSING = "PLAYWRIGHTMISSING"
+PCAGENTUNREACHABLE = "PCAGENTUNREACHABLE"
+PCJOBFAILED = "PCJOBFAILED"
+RECEIVERAUTHFAILED = "RECEIVERAUTHFAILED"
+RECEIVERBADPAYLOAD = "RECEIVERBADPAYLOAD"
 #: 위 코드로 분류되지 않은 일반 오류의 기본값
-USAGE_ERROR = "USAGE_ERROR"
+USAGEERROR = "USAGEERROR"
 ERROR = "ERROR"
 
 
@@ -43,7 +43,7 @@ class ComponentError(RuntimeError):
     """이 패키지의 모든 오류 — ``code`` 와 종료 코드를 들고 다닌다."""
 
     code = ERROR
-    exit_code = EXIT_ERROR
+    exitcode = EXITERROR
 
     def __init__(
         self,
@@ -51,18 +51,18 @@ class ComponentError(RuntimeError):
         *,
         code: str | None = None,
         details: Mapping[str, Any] | None = None,
-        exit_code: int | None = None,
+        exitcode: int | None = None,
         status: int | None = None,
     ) -> None:
         super().__init__(message)
         if code:
             self.code = code
-        if exit_code is not None:
-            self.exit_code = exit_code
+        if exitcode is not None:
+            self.exitcode = exitcode
         self.details: dict[str, Any] = dict(details or {})
         self.status = status
 
-    def to_error(self) -> dict[str, Any]:
+    def toerror(self) -> dict[str, Any]:
         payload: dict[str, Any] = {"ok": False, "error": str(self), "code": self.code}
         if self.details:
             payload["details"] = dict(self.details)
@@ -71,11 +71,11 @@ class ComponentError(RuntimeError):
         return payload
 
 
-def bad_request(code: str, message: str, *, details: Mapping[str, Any] | None = None) -> ComponentError:
+def badrequest(code: str, message: str, *, details: Mapping[str, Any] | None = None) -> ComponentError:
     """입력·사용법 오류(exit 2)."""
-    return ComponentError(message, code=code, details=details, exit_code=EXIT_USAGE)
+    return ComponentError(message, code=code, details=details, exitcode=EXITUSAGE)
 
 
 def blocked(code: str, message: str, *, details: Mapping[str, Any] | None = None) -> ComponentError:
     """발행 차단(exit 3) — 아무것도 발행되지 않았다."""
-    return ComponentError(message, code=code, details=details, exit_code=EXIT_BLOCKED)
+    return ComponentError(message, code=code, details=details, exitcode=EXITBLOCKED)

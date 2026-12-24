@@ -188,13 +188,13 @@
       };
     }
     var pick = hits[0].li;
-    pick.setAttribute('data-nb-pick', '1');
+    pick.setAttribute('datanbpick', '1');
     (pick.querySelector('label') || pick).click();
     return { ok: true, picked: how };
   }
 
   function stepPicked(plan, arg) {
-    var radio = DF.querySelector('[data-nb-pick] input');
+    var radio = DF.querySelector('[datanbpick] input');
     var shown = dNorm(categoryButton() && categoryButton().textContent);
     var done = Boolean(radio && radio.checked) || shown === plan.category
       || shown.slice(-plan.category.length - 1) === ' ' + plan.category
@@ -428,7 +428,7 @@
     return { ok: true };
   }
 
-  var DIALOG_STEPS = {
+  var dialogSteps = {
     'open': stepOpen,
     'dialog?': stepDialogOpen,
     'menu': stepMenu,
@@ -459,7 +459,7 @@
   };
 
   function editorDialogStep(step, plan, arg) {
-    var handler = DIALOG_STEPS[step];
+    var handler = dialogSteps[step];
     if (!handler) return { error: '알 수 없는 단계: ' + step };
     var c = ctx();
     var fd = c.doc, fw = c.win;

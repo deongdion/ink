@@ -27,24 +27,24 @@
       // postwrite 로 바로 열면 편집기가 iframe 없이 최상위 창에 바로 뜨는 경우가 있다.
       // 그때도 SmartEditor 는 window 에 있으므로 같은 자리에서 준비 상태를 답한다.
       var top = null;
-      try { top = window.SmartEditor; } catch (e) { return { ready: false, stage: 'page-cross' }; }
-      if (!top) return { ready: false, stage: 'page-' + document.readyState, framed: false };
+      try { top = window.SmartEditor; } catch (e) { return { ready: false, stage: 'pagecross' }; }
+      if (!top) return { ready: false, stage: 'page' + document.readyState, framed: false };
       var topEditor = se();
       return {
         ready: Boolean(topEditor && topEditor._documentService),
-        stage: topEditor ? 'editor' : 'se-loaded',
+        stage: topEditor ? 'editor' : 'seloaded',
         framed: false
       };
     }
     var win = null;
-    try { win = frame.contentWindow; } catch (e) { return { ready: false, stage: 'frame-cross', framed: true }; }
+    try { win = frame.contentWindow; } catch (e) { return { ready: false, stage: 'framecross', framed: true }; }
     if (!win || !win.SmartEditor) {
       var inner = '?';
       try { inner = frame.contentDocument ? frame.contentDocument.readyState : '?'; } catch (e) {}
       return { ready: false, stage: 'frame-' + inner, framed: true };
     }
     var ed = se();
-    return { ready: Boolean(ed && ed._documentService), stage: ed ? 'editor' : 'se-loaded', framed: true };
+    return { ready: Boolean(ed && ed._documentService), stage: ed ? 'editor' : 'seloaded', framed: true };
   }
 
   function dismiss() {

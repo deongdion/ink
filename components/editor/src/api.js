@@ -1,4 +1,4 @@
-  window.__NB = {
+  window.nbBridge = {
     version: VERSION,
     probe: probe,
     dismiss: dismiss,

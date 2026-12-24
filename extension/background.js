@@ -6,10 +6,10 @@
 //  * 쿠키 쓰기, 자동 로그인 POST, UA/webdriver 조작, 페이지 스크립트 주입은 없다.
 //  * 로그인은 사용자가 브라우저에서 평소처럼 직접 한다.
 
-const DEFAULT_RECEIVER = "http://127.0.0.1:8766";
-const ALLOWED_COOKIES = ["NID_AUT", "NID_SES"];
-const ALLOWED_DOMAINS = [".naver.com", "naver.com"];
-const DEBOUNCE_MS = 2500;
+const defaultReceiver = "http://127.0.0.1:8766";
+const allowedCookies = ["NID_AUT", "NID_SES"];
+const allowedDomains = [".naver.com", "naver.com"];
+const debounceMs = 2500;
 
 let debounceTimer = null;
 
@@ -25,7 +25,7 @@ function isLoopback(url) {
 async function getConfig() {
   const data = await chrome.storage.local.get(["receiverUrl", "pairingToken", "lastDelivery", "lastError"]);
   return {
-    receiverUrl: data.receiverUrl || DEFAULT_RECEIVER,
+    receiverUrl: data.receiverUrl || defaultReceiver,
     pairingToken: data.pairingToken || "",
     lastDelivery: data.lastDelivery || null,
     lastError: data.lastError || null
@@ -40,10 +40,10 @@ async function readAllowedCookies() {
   const all = await chrome.cookies.getAll({ domain: "naver.com" });
   const now = Date.now() / 1000;
   const out = [];
-  for (const name of ALLOWED_COOKIES) {
+  for (const name of allowedCookies) {
     const cookie = all.find((c) =>
       c.name === name &&
-      ALLOWED_DOMAINS.includes(String(c.domain || "").toLowerCase()) &&
+      allowedDomains.includes(String(c.domain || "").toLowerCase()) &&
       c.path === "/" &&
       c.value
     );
@@ -84,7 +84,7 @@ async function localStatus() {
   const cookies = await readAllowedCookies();
   const names = cookies.map((c) => c.name);
   return {
-    hasLogin: ALLOWED_COOKIES.every((name) => names.includes(name)),
+    hasLogin: allowedCookies.every((name) => names.includes(name)),
     names: names,
     expiresAt: expiryOf(cookies)
   };
@@ -106,15 +106,15 @@ async function saveError(code, message) {
 async function deliverSession(reason) {
   const config = await getConfig();
   if (!config.pairingToken) {
-    return saveError("NOT_PAIRED", "페어링 토큰이 없습니다 — 확장 옵션에서 붙여넣어 주세요.");
+    return saveError("NOTPAIRED", "페어링 토큰이 없습니다 — 확장 옵션에서 붙여넣어 주세요.");
   }
   if (!isLoopback(config.receiverUrl)) {
-    return saveError("BAD_RECEIVER", "수신기 주소는 이 PC의 loopback(127.0.0.1)만 됩니다.");
+    return saveError("BADRECEIVER", "수신기 주소는 이 PC의 loopback(127.0.0.1)만 됩니다.");
   }
   const cookies = await readAllowedCookies();
-  if (cookies.length < ALLOWED_COOKIES.length) {
-    const missing = ALLOWED_COOKIES.filter((name) => !cookies.some((c) => c.name === name));
-    return saveError("NOT_LOGGED_IN", `네이버에 로그인돼 있지 않아요 (없는 쿠키: ${missing.join(", ")}) — 브라우저에서 직접 로그인해 주세요.`);
+  if (cookies.length < allowedCookies.length) {
+    const missing = allowedCookies.filter((name) => !cookies.some((c) => c.name === name));
+    return saveError("NOTLOGGEDIN", `네이버에 로그인돼 있지 않아요 (없는 쿠키: ${missing.join(", ")}) — 브라우저에서 직접 로그인해 주세요.`);
   }
   const body = {
     schema: 1,
@@ -134,7 +134,7 @@ async function deliverSession(reason) {
     try { data = await response.json(); } catch (e) { data = {}; }
     if (!response.ok || !data.ok) {
       const message = data.error || `수신기가 거절했습니다 (HTTP ${response.status})`;
-      return saveError(data.code || "RECEIVER_REJECTED", message);
+      return saveError(data.code || "RECEIVERREJECTED", message);
     }
     const delivery = {
       at: isoNow(),
@@ -148,21 +148,21 @@ async function deliverSession(reason) {
     await setBadge(true);
     return { ok: true, ...delivery };
   } catch (e) {
-    return saveError("RECEIVER_UNREACHABLE", "로컬 수신기에 닿지 못했습니다 — 이 PC에서 components.session.serve() 가 떠 있는지 확인해 주세요.");
+    return saveError("RECEIVERUNREACHABLE", "로컬 수신기에 닿지 못했습니다 — 이 PC에서 components.session.serve() 가 떠 있는지 확인해 주세요.");
   }
 }
 
 function scheduleDeliver(reason) {
   if (debounceTimer) clearTimeout(debounceTimer);
-  debounceTimer = setTimeout(() => { debounceTimer = null; deliverSession(reason); }, DEBOUNCE_MS);
+  debounceTimer = setTimeout(() => { debounceTimer = null; deliverSession(reason); }, debounceMs);
 }
 
 chrome.cookies.onChanged.addListener((changeInfo) => {
   const cookie = changeInfo && changeInfo.cookie;
   if (!cookie) return;
-  if (!ALLOWED_COOKIES.includes(cookie.name)) return;
-  if (!ALLOWED_DOMAINS.includes(String(cookie.domain || "").toLowerCase())) return;
-  scheduleDeliver("cookie-changed");
+  if (!allowedCookies.includes(cookie.name)) return;
+  if (!allowedDomains.includes(String(cookie.domain || "").toLowerCase())) return;
+  scheduleDeliver("cookiechanged");
 });
 
 chrome.runtime.onInstalled.addListener(() => {

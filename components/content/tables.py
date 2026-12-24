@@ -13,55 +13,55 @@ from __future__ import annotations
 import re
 from typing import Any
 
-MIN_COLS, MAX_COLS = 2, 6
-MIN_ROWS, MAX_ROWS = 2, 12
-MAX_CELL = 80
+MINCOLS, MAXCOLS = 2, 6
+MINROWS, MAXROWS = 2, 12
+MAXCELL = 80
 #: 머리글 행 배경 — 네이버 표 프리셋(table_layout1) 머리글과 같은 연회색
-HEADER_BG = "#f7f7f7"
+HEADERBG = "#f7f7f7"
 #: 안내 박스(body) 배경 — 테두리만 두고 배경은 비운다
-BOX_BG = ""
+BOXBG = ""
 
-_BOLD = re.compile(r"\*\*(.+?)\*\*")
+BOLD = re.compile(r"\*\*(.+?)\*\*")
 #: 값을 모른다는 표시 — 첫 칸(이름) 말고 전부 이것뿐인 행은 표에 둘 이유가 없다
-_UNKNOWN = re.compile(
+UNKNOWN = re.compile(
     r"^(확인\s*(되지|안\s*됨|불가|필요)|정보\s*없음|알\s*수\s*없음|미확인|모름|없음|-|—|n/?a|\?)[^0-9]{0,8}$",
     re.I,
 )
-_ROW = re.compile(r"^\s*\|.*\|\s*$")
-_RULE = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$")
+ROW = re.compile(r"^\s*\|.*\|\s*$")
+RULE = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$")
 
 
-def _cell(value: Any) -> str:
+def makecell(value: Any) -> str:
     text = re.sub(r"\s+", " ", str(value or "")).strip()
-    return text[:MAX_CELL]
+    return text[:MAXCELL]
 
 
-def normalize_rows(raw: Any) -> list[list[str]] | None:
+def normalizerows(raw: Any) -> list[list[str]] | None:
     """행 목록을 직사각형으로 맞춘다. 표라고 할 수 없으면 ``None``."""
     if not isinstance(raw, list):
         return None
-    rows = [[_cell(c) for c in row][:MAX_COLS] for row in raw if isinstance(row, list)]
+    rows = [[makecell(c) for c in row][:MAXCOLS] for row in raw if isinstance(row, list)]
     rows = [row for row in rows if any(row)]
     if rows:
         head, body = rows[0], rows[1:]
-        body = [row for row in body if any(cell and not _UNKNOWN.match(cell) for cell in row[1:])]
-        rows = ([head] + body)[:MAX_ROWS]
-    if len(rows) < MIN_ROWS:
+        body = [row for row in body if any(cell and not UNKNOWN.match(cell) for cell in row[1:])]
+        rows = ([head] + body)[:MAXROWS]
+    if len(rows) < MINROWS:
         return None
     width = max(len(row) for row in rows)
-    if width < MIN_COLS:
+    if width < MINCOLS:
         return None
     return [row + [""] * (width - len(row)) for row in rows]
 
 
-def _split_row(line: str) -> list[str]:
+def splitrow(line: str) -> list[str]:
     inner = line.strip()
     inner = inner[1:] if inner.startswith("|") else inner
     inner = inner[:-1] if inner.endswith("|") else inner
     return [part.strip() for part in inner.split("|")]
 
 
-def split_markdown(text: str) -> tuple[str, list[list[list[str]]]]:
+def splitmarkdown(text: str) -> tuple[str, list[list[list[str]]]]:
     """본문에서 마크다운 표 덩어리를 떼어 낸다 → ``(남은 본문, 표들)``.
 
     본문에 ``| a | b |`` 를 그대로 두면 기호가 글자로 발행된다. 표로 바꿀 수 있는
@@ -74,13 +74,13 @@ def split_markdown(text: str) -> tuple[str, list[list[list[str]]]]:
     tables: list[list[list[str]]] = []
     i = 0
     while i < len(lines):
-        if _ROW.match(lines[i]):
+        if ROW.match(lines[i]):
             j = i
             block: list[str] = []
-            while j < len(lines) and (_ROW.match(lines[j]) or _RULE.match(lines[j])):
+            while j < len(lines) and (ROW.match(lines[j]) or RULE.match(lines[j])):
                 block.append(lines[j])
                 j += 1
-            rows = normalize_rows([_split_row(line) for line in block if not _RULE.match(line)])
+            rows = normalizerows([splitrow(line) for line in block if not RULE.match(line)])
             if rows:
                 tables.append(rows)
                 i = j
@@ -91,12 +91,12 @@ def split_markdown(text: str) -> tuple[str, list[list[list[str]]]]:
     return rest, tables
 
 
-def _nodes(cell_id: str, text: str, bold: bool) -> list[dict[str, Any]]:
+def makenodes(cellid: str, text: str, bold: bool) -> list[dict[str, Any]]:
     """셀 글자 — ``**굵게**`` 표시는 굵은 조각으로, 머리글은 통째로 굵게."""
     nodes: list[dict[str, Any]] = []
     cursor = 0
     parts: list[tuple[str, bool]] = []
-    for match in _BOLD.finditer(text):
+    for match in BOLD.finditer(text):
         if match.start() > cursor:
             parts.append((text[cursor:match.start()], bold))
         parts.append((match.group(1), True))
@@ -105,63 +105,63 @@ def _nodes(cell_id: str, text: str, bold: bool) -> list[dict[str, Any]]:
     for value, strong in parts:
         if not value:
             continue
-        node: dict[str, Any] = {"id": f"{cell_id}-n{len(nodes)}", "value": value, "@ctype": "textNode"}
+        node: dict[str, Any] = {"id": f"{cellid}-n{len(nodes)}", "value": value, "@ctype": "textNode"}
         if strong:
             node["style"] = {"bold": True, "@ctype": "nodeStyle"}
         nodes.append(node)
-    return nodes or [{"id": f"{cell_id}-n0", "value": "", "@ctype": "textNode"}]
+    return nodes or [{"id": f"{cellid}-n0", "value": "", "@ctype": "textNode"}]
 
 
 def component(
-    block_id: str,
+    blockid: str,
     rows: list[list[str]],
     header: bool = True,
     *,
-    header_bg: str = HEADER_BG,
-    header_color: str | None = None,
-    cell_color: str | None = None,
+    headerbg: str = HEADERBG,
+    headercolor: str | None = None,
+    cellcolor: str | None = None,
 ) -> dict[str, Any]:
     """행·열 → 네이버 표 컴포넌트. 첫 행은 머리글(연회색 + 굵게).
 
-    ``header_color`` · ``cell_color`` 는 글자 노드의 ``color`` 로 실린다
-    (발행할 때 ``fontColor`` 로 바뀌는 값 — publishform.to_naver_style_keys).
+    ``headercolor`` · ``cellcolor`` 는 글자 노드의 ``color`` 로 실린다
+    (발행할 때 ``fontColor`` 로 바뀌는 값 — publishform.tonaverstylekeys).
     """
     columns = max(len(row) for row in rows)
     width = round(100 / columns, 2)
-    out_rows = []
+    outrows = []
     for r, row in enumerate(rows):
         cells = []
         for c, text in enumerate(row):
-            cell_id = f"{block_id}-r{r}c{c}"
-            is_head = header and r == 0
-            nodes = _nodes(cell_id, text, is_head)
-            color = header_color if is_head else cell_color
+            cellid = f"{blockid}-r{r}c{c}"
+            ishead = header and r == 0
+            nodes = makenodes(cellid, text, ishead)
+            color = headercolor if ishead else cellcolor
             if color:
                 for node in nodes:
                     node["style"] = {**(node.get("style") or {}), "color": color}
             cell: dict[str, Any] = {
-                "id": cell_id,
+                "id": cellid,
                 "colSpan": 1,
                 "rowSpan": 1,
                 "width": width,
-                "value": [{"id": f"{cell_id}-p", "nodes": nodes, "@ctype": "paragraph"}],
+                "value": [{"id": f"{cellid}-p", "nodes": nodes, "@ctype": "paragraph"}],
                 "@ctype": "tableCell",
             }
-            if is_head:
-                cell["backgroundColor"] = header_bg
+            if ishead:
+                cell["backgroundColor"] = headerbg
             cells.append(cell)
-        out_rows.append({"id": f"{block_id}-r{r}", "cells": cells, "@ctype": "tableRow"})
+        outrows.append({"id": f"{blockid}-r{r}", "cells": cells, "@ctype": "tableRow"})
     return {
-        "id": block_id,
+        "id": blockid,
         "layout": "default",
         "width": 100,
         "columnCount": columns,
-        "rows": out_rows,
+        "rows": outrows,
         "@ctype": "table",
     }
 
 
-def box(block_id: str, title: str, lines: list[dict[str, str]]) -> dict[str, Any]:
+def box(blockid: str, title: str, lines: list[dict[str, str]]) -> dict[str, Any]:
     """안내 박스 — 테두리 있는 1열 표.
 
     제목이 있으면 첫 행 = 제목(연회색·굵게·가운데). 다음 행 = 셀 하나에 줄마다
@@ -170,17 +170,17 @@ def box(block_id: str, title: str, lines: list[dict[str, str]]) -> dict[str, Any
     (``tel:`` 도 받는다).
     """
 
-    def paragraph(cell_id: str, index: int, text: str, url: str = "", bold: bool = False) -> dict[str, Any]:
-        node: dict[str, Any] = {"id": f"{cell_id}-p{index}-n", "value": text, "@ctype": "textNode"}
+    def paragraph(cellid: str, index: int, text: str, url: str = "", bold: bool = False) -> dict[str, Any]:
+        node: dict[str, Any] = {"id": f"{cellid}-p{index}-n", "value": text, "@ctype": "textNode"}
         if bold:
             node["style"] = {"bold": True, "@ctype": "nodeStyle"}
         if url:
             node["link"] = {"url": url, "@ctype": "urlLink"}
-        return {"id": f"{cell_id}-p{index}", "nodes": [node], "style": {"align": "center"}, "@ctype": "paragraph"}
+        return {"id": f"{cellid}-p{index}", "nodes": [node], "style": {"align": "center"}, "@ctype": "paragraph"}
 
     def row(r: int, value: list[dict[str, Any]], head: bool) -> dict[str, Any]:
         cell: dict[str, Any] = {
-            "id": f"{block_id}-r{r}c0",
+            "id": f"{blockid}-r{r}c0",
             "colSpan": 1,
             "rowSpan": 1,
             "width": 100,
@@ -188,24 +188,24 @@ def box(block_id: str, title: str, lines: list[dict[str, str]]) -> dict[str, Any
             "@ctype": "tableCell",
         }
         if head:
-            cell["backgroundColor"] = HEADER_BG
-        return {"id": f"{block_id}-r{r}", "cells": [cell], "@ctype": "tableRow"}
+            cell["backgroundColor"] = HEADERBG
+        return {"id": f"{blockid}-r{r}", "cells": [cell], "@ctype": "tableRow"}
 
     rows = []
     if title:
-        rows.append(row(0, [paragraph(f"{block_id}-r0c0", 0, title, bold=True)], True))
-    body_id = f"{block_id}-r{len(rows)}c0"
-    body = [paragraph(body_id, i, line["text"], line.get("url") or "") for i, line in enumerate(lines)]
+        rows.append(row(0, [paragraph(f"{blockid}-r0c0", 0, title, bold=True)], True))
+    bodyid = f"{blockid}-r{len(rows)}c0"
+    body = [paragraph(bodyid, i, line["text"], line.get("url") or "") for i, line in enumerate(lines)]
     rows.append(row(len(rows), body, False))
-    return {"id": block_id, "layout": "default", "width": 100, "columnCount": 1, "rows": rows, "@ctype": "table"}
+    return {"id": blockid, "layout": "default", "width": 100, "columnCount": 1, "rows": rows, "@ctype": "table"}
 
 
-def blank(block_id: str) -> dict[str, Any]:
+def blank(blockid: str) -> dict[str, Any]:
     """빈 표 — 3열 3행(템플릿에서 표 자리를 만들 때)."""
-    return component(block_id, [["", "", ""] for _ in range(3)])
+    return component(blockid, [["", "", ""] for unused in range(3)])
 
 
-def rows_of(table: dict[str, Any]) -> list[list[str]]:
+def rowsof(table: dict[str, Any]) -> list[list[str]]:
     """표 컴포넌트 → 셀 글자 행렬 (미리보기·역설계용)."""
     out = []
     for row in table.get("rows") or []:

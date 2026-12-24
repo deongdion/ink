@@ -14,18 +14,18 @@ from .plan import NotConfigured, PublishError
 Call = Callable[..., Any]
 
 
-def fetch_blog_id(call: Call) -> dict[str, Any]:
-    data = call(jsbridge.fetch_blog_id_script()) or {}
+def fetchblogid(call: Call) -> dict[str, Any]:
+    data = call(jsbridge.fetchblogidscript()) or {}
     result = (data.get("result") if isinstance(data, Mapping) else None) or {}
     if not result.get("isLoggedIn") or not result.get("domainIdOrUserId"):
-        raise NotConfigured("네이버에 로그인돼 있지 않습니다 — 세션 쿠키를 확인해 주세요", code="SESSION_MISSING")
+        raise NotConfigured("네이버에 로그인돼 있지 않습니다 — 세션 쿠키를 확인해 주세요", code="SESSIONMISSING")
     return {"blogId": result["domainIdOrUserId"], "nickName": result.get("nickName") or ""}
 
 
-def fetch_categories(call: Call, blog_id: str) -> list[dict[str, str]]:
-    data = call(jsbridge.fetch_categories_script(), blog_id) or {}
+def fetchcategories(call: Call, blogid: str) -> list[dict[str, str]]:
+    data = call(jsbridge.fetchcategoriesscript(), blogid) or {}
     if not data.get("isSuccess"):
-        raise PublishError(f"카테고리를 읽지 못했습니다: {data.get('error') or '응답 거부'}", code="CATEGORY_NOT_FOUND")
+        raise PublishError(f"카테고리를 읽지 못했습니다: {data.get('error') or '응답 거부'}", code="CATEGORYNOTFOUND")
     out = []
     for item in (data.get("result") or {}).get("mylogCategoryList") or []:
         if item.get("categoryType") == "S" or item.get("categoryNo") is None:
@@ -40,21 +40,21 @@ def fetch_categories(call: Call, blog_id: str) -> list[dict[str, str]]:
     return out
 
 
-def fetch_oglink(call: Call, blog_id: str, link: str) -> dict[str, Any]:
-    data = call(jsbridge.fetch_oglink_script(), {"blogId": blog_id, "link": link}) or {}
+def fetchoglink(call: Call, blogid: str, link: str) -> dict[str, Any]:
+    data = call(jsbridge.fetchoglinkscript(), {"blogId": blogid, "link": link}) or {}
     if data.get("error"):
         raise PublishError(f"링크 정보를 못 받았습니다: {data['error']}")
     return data
 
 
-def fetch_static_map(call: Call, blog_id: str, latitude: float, longitude: float) -> str:
-    data = call(jsbridge.fetch_static_map_script(), {"blogId": blog_id, "lat": latitude, "lng": longitude}) or {}
+def fetchstaticmap(call: Call, blogid: str, latitude: float, longitude: float) -> str:
+    data = call(jsbridge.fetchstaticmapscript(), {"blogId": blogid, "lat": latitude, "lng": longitude}) or {}
     if not data.get("url"):
         raise PublishError(f"지도 그림 주소를 못 받았습니다: {data.get('error') or '주소 없음'}")
     return str(data["url"])
 
 
-def prepare_for_publish(call: Call, blog_id: str, document: dict[str, Any], warnings: list[str]) -> dict[str, Any]:
+def prepareforpublish(call: Call, blogid: str, document: dict[str, Any], warnings: list[str]) -> dict[str, Any]:
     """링크 서명·지도 그림을 채운다. 실패해도 나머지는 발행한다."""
     signs: dict[str, Any] = {}
     links = {
@@ -64,7 +64,7 @@ def prepare_for_publish(call: Call, blog_id: str, document: dict[str, Any], warn
     }
     for link in links:
         try:
-            signs[link] = fetch_oglink(call, blog_id, link)
+            signs[link] = fetchoglink(call, blogid, link)
         except Exception as error:  # noqa: BLE001
             warnings.append(f"링크 카드를 뺐습니다 ({link}): {error}")
     for component in document.get("components") or []:
@@ -76,9 +76,9 @@ def prepare_for_publish(call: Call, blog_id: str, document: dict[str, Any], warn
         latlng = places[0].get("latlng") or {}
         try:
             component["thumbnail"] = {
-                "src": fetch_static_map(
+                "src": fetchstaticmap(
                     call,
-                    blog_id,
+                    blogid,
                     latlng.get("latitude", 0),
                     latlng.get("longitude", 0),
                 ),
@@ -90,9 +90,9 @@ def prepare_for_publish(call: Call, blog_id: str, document: dict[str, Any], warn
 
 
 __all__ = [
-    "fetch_blog_id",
-    "fetch_categories",
-    "fetch_oglink",
-    "fetch_static_map",
-    "prepare_for_publish",
+    "fetchblogid",
+    "fetchcategories",
+    "fetchoglink",
+    "fetchstaticmap",
+    "prepareforpublish",
 ]

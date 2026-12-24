@@ -23,7 +23,7 @@
   function toRecord(image, key) {
     return {
       src: key || '',
-      src_requested: key || '',
+      srcRequested: key || '',
       url: image.src,
       path: image.path || '',
       domain: image.domain || 'https://blogfiles.pstatic.net',

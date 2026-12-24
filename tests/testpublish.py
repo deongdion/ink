@@ -8,8 +8,8 @@ import pytest
 from components.editor import jsbridge
 from components import publish
 from components.errors import ComponentError
-from components.content.blocks import text_block
-from components.publish import NaverBlogPublisher, PublishBlocked, PublishPlan, dialog_plan, parse_schedule
+from components.content.blocks import textblock
+from components.publish import NaverBlogPublisher, PublishBlocked, PublishPlan, dialogplan, parseschedule
 
 SEOUL = ZoneInfo("Asia/Seoul")
 
@@ -18,13 +18,13 @@ def document() -> dict:
     return {
         "components": [
             {"@ctype": "documentTitle", "title": [{"@ctype": "paragraph", "nodes": [{"@ctype": "textNode", "value": "제목"}]}]},
-            text_block("SE-t", "본문"),
+            textblock("SE-t", "본문"),
             {"@ctype": "image", "id": "i1", "src": "a.png", "width": 100, "height": 100},
         ]
     }
 
 
-def make_page(records=None, fail_upload=False):
+def makepage(records=None, failupload=False):
     from conftest import FakePage
 
     state = {"url": "https://blog.naver.com/myblog/postwrite"}
@@ -48,11 +48,11 @@ def make_page(records=None, fail_upload=False):
     def handler(script, arg):
         if script.startswith("/**"):
             return jsbridge.VERSION
-        if "window.__NB && window.__NB.version" in script:
+        if "window.nbBridge && window.nbBridge.version" in script:
             return jsbridge.VERSION
-        if "window.__NB.probe()" in script:
+        if "window.nbBridge.probe()" in script:
             return {"ready": True, "stage": "editor"}
-        if "window.__NB.dismiss()" in script:
+        if "window.nbBridge.dismiss()" in script:
             return {"state": "none"}
         if "uploadBatch" in script:
             return records
@@ -74,57 +74,57 @@ def make_page(records=None, fail_upload=False):
     return page
 
 
-def test_dialog_plan_rounds_minutes() -> None:
-    plan = PublishPlan(mode="schedule", schedule_at="2099-01-02 09:07", category="여행", tags=["#가", "나"])
-    dialog = dialog_plan(plan)
+def testdialogplanroundsminutes() -> None:
+    plan = PublishPlan(mode="schedule", scheduleat="2099-01-02 09:07", category="여행", tags=["#가", "나"])
+    dialog = dialogplan(plan)
     assert dialog["date"] == "2099. 01. 02"
     assert dialog["hour"] == "09"
     assert dialog["minute"] == "00"
     assert dialog["tags"] == ["가", "나"]
 
 
-def test_schedule_too_close_rejected() -> None:
+def testscheduletoocloserejected() -> None:
     soon = datetime.now(SEOUL) + timedelta(minutes=1)
     with pytest.raises(ComponentError) as error:
-        parse_schedule(soon)
-    assert error.value.code == "SCHEDULE_INVALID"
+        parseschedule(soon)
+    assert error.value.code == "SCHEDULEINVALID"
 
 
-def test_schedule_requires_value() -> None:
+def testschedulerequiresvalue() -> None:
     with pytest.raises(ComponentError) as error:
-        dialog_plan(PublishPlan(mode="schedule"))
-    assert error.value.code == "SCHEDULE_INVALID"
+        dialogplan(PublishPlan(mode="schedule"))
+    assert error.value.code == "SCHEDULEINVALID"
 
 
-def test_visibility_validation() -> None:
+def testvisibilityvalidation() -> None:
     with pytest.raises(ComponentError) as error:
         PublishPlan(visibility="everyone")
-    assert error.value.code == "VISIBILITY_NOT_FOUND"
+    assert error.value.code == "VISIBILITYNOTFOUND"
 
 
-def test_mode_validation() -> None:
+def testmodevalidation() -> None:
     with pytest.raises(ValueError):
         PublishPlan(mode="now")
 
 
-def test_upload_images_reads_records() -> None:
-    publisher = NaverBlogPublisher("myblog", page=make_page())
-    publisher.open_editor()
-    uploads, failed = publisher.upload_images(document(), {"a.png": b"\x89PNG"})
+def testuploadimagesreadsrecords() -> None:
+    publisher = NaverBlogPublisher("myblog", page=makepage())
+    publisher.openeditor()
+    uploads, failed = publisher.uploadimages(document(), {"a.png": b"\x89PNG"})
     assert failed == []
     assert uploads["a.png"].url == "https://blogfiles.pstatic.net/a.png"
 
 
-def test_upload_images_missing_local_file() -> None:
-    publisher = NaverBlogPublisher("myblog", page=make_page())
-    publisher.open_editor()
-    uploads, failed = publisher.upload_images(document(), {})
+def testuploadimagesmissinglocalfile() -> None:
+    publisher = NaverBlogPublisher("myblog", page=makepage())
+    publisher.openeditor()
+    uploads, failed = publisher.uploadimages(document(), {})
     assert uploads == {}
     assert failed and "찾을 수 없습니다" in failed[0]
 
 
-def test_run_publish_mode() -> None:
-    page = make_page()
+def testrunpublishmode() -> None:
+    page = makepage()
     publisher = NaverBlogPublisher("myblog", page=page)
     result = publisher.run(
         document(),
@@ -134,96 +134,96 @@ def test_run_publish_mode() -> None:
     assert result.ok is True
     assert result.mode == "publish"
     assert result.uploaded == 1
-    assert result.tags_missed == 1
+    assert result.tagsmissed == 1
     assert result.url.startswith("https://blog.naver.com/myblog/")
-    script = page.script_for("window.__NB.runDialog(")
+    script = page.scriptfor("window.nbBridge.runDialog(")
     assert script and '"tags": ["가"]' in script
 
 
-def test_publish_carries_tag_detail_and_warns_about_missed_tags() -> None:
+def testpublishcarriestagdetailandwarnsaboutmissedtags() -> None:
     """빠진 태그가 있으면 결과(tagDetail)와 경고에 이름이 남아야 다음에 진단할 수 있다."""
-    page = make_page()
+    page = makepage()
     publisher = NaverBlogPublisher("myblog", page=page)
     result = publisher.run(
         document(),
         PublishPlan(mode="publish", tags=["가"]),
         images={"a.png": b"\x89PNG"},
     )
-    assert result.tag_detail["missed"] == ["가"]
-    assert result.tag_detail["input"] is True
-    assert result.to_dict()["tagDetail"]["missed"] == ["가"]
+    assert result.tagdetail["missed"] == ["가"]
+    assert result.tagdetail["input"] is True
+    assert result.todict()["tagDetail"]["missed"] == ["가"]
     assert any("태그 1개를 넣지 못했습니다" in warning and "가" in warning for warning in result.warnings)
 
 
-def test_run_blocks_when_images_missing() -> None:
-    publisher = NaverBlogPublisher("myblog", page=make_page())
+def testrunblockswhenimagesmissing() -> None:
+    publisher = NaverBlogPublisher("myblog", page=makepage())
     with pytest.raises(PublishBlocked):
         publisher.run(document(), PublishPlan(mode="publish"), images={})
 
 
-def test_run_editor_mode_allows_missing_images() -> None:
-    publisher = NaverBlogPublisher("myblog", page=make_page())
+def testruneditormodeallowsmissingimages() -> None:
+    publisher = NaverBlogPublisher("myblog", page=makepage())
     result = publisher.run(document(), PublishPlan(mode="editor"), images={})
     assert result.ok is True
-    assert result.failed_images
+    assert result.failedimages
 
 
-def test_run_draft_mode() -> None:
-    page = make_page()
+def testrundraftmode() -> None:
+    page = makepage()
     publisher = NaverBlogPublisher("myblog", page=page)
     result = publisher.run(document(), PublishPlan(mode="draft"), images={"a.png": b"\x89PNG"})
     assert result.mode == "draft"
     assert page.scripts("saveDraft")
 
 
-def test_run_schedule_mode() -> None:
-    page = make_page()
+def testrunschedulemode() -> None:
+    page = makepage()
     publisher = NaverBlogPublisher("myblog", page=page)
     result = publisher.run(
         document(),
-        PublishPlan(mode="schedule", schedule_at="2099-01-02 09:07"),
+        PublishPlan(mode="schedule", scheduleat="2099-01-02 09:07"),
         images={"a.png": b"\x89PNG"},
     )
     assert result.mode == "schedule"
-    script = page.script_for("window.__NB.runDialog(")
+    script = page.scriptfor("window.nbBridge.runDialog(")
     assert script and '"date": "2099. 01. 02"' in script
 
 
-def test_no_session_raises_configured() -> None:
-    publisher = NaverBlogPublisher("myblog", storage_state="/nonexistent/state.json")
+def testnosessionraisesconfigured() -> None:
+    publisher = NaverBlogPublisher("myblog", storagestate="/nonexistent/state.json")
     with pytest.raises(publish.NotConfigured) as error:
         publisher.start()
-    assert error.value.code in ("SESSION_MISSING", "PLAYWRIGHT_MISSING")
+    assert error.value.code in ("SESSIONMISSING", "PLAYWRIGHTMISSING")
 
 
-def test_reconcile_tags_uses_published_post_as_truth() -> None:
+def testreconciletagsusespublishedpostastruth() -> None:
     """팝업의 칩이 아니라 글로 옮겨진 태그가 사실이다(2026-12-10 tagsMissed 10 오판)."""
-    result = publish.PublishResult(ok=True, mode="publish", tags_missed=0,
-                                   published_tags=["루브르 박물관 입장료", "파리뮤지엄패스 가격"])
+    result = publish.PublishResult(ok=True, mode="publish", tagsmissed=0,
+                                   publishedtags=["루브르 박물관 입장료", "파리뮤지엄패스 가격"])
     plan = PublishPlan(mode="publish", tags=["루브르 박물관 입장료", "파리 뮤지엄패스 가격",
                                              "오르세 미술관 입장료"])
-    publish.reconcile_tags(result, plan)
-    assert result.tags_missed == 1
+    publish.reconciletags(result, plan)
+    assert result.tagsmissed == 1
     assert any("오르세 미술관 입장료" in warning for warning in result.warnings)
 
 
-def test_reconcile_tags_flags_post_without_tags() -> None:
-    result = publish.PublishResult(ok=True, mode="publish", published_tags=[])
-    publish.reconcile_tags(result, PublishPlan(mode="publish", tags=["가", "나"]))
-    assert result.tags_missed == 2
+def testreconciletagsflagspostwithouttags() -> None:
+    result = publish.PublishResult(ok=True, mode="publish", publishedtags=[])
+    publish.reconciletags(result, PublishPlan(mode="publish", tags=["가", "나"]))
+    assert result.tagsmissed == 2
     assert any("붙지 않은 태그 2개" in warning for warning in result.warnings)
 
 
-def test_reconcile_tags_reports_tags_that_were_not_planned() -> None:
-    result = publish.PublishResult(ok=True, mode="publish", published_tags=["가", "지난태그"])
-    publish.reconcile_tags(result, PublishPlan(mode="publish", tags=["가"]))
-    assert result.tags_missed == 0
+def testreconciletagsreportstagsthatwerenotplanned() -> None:
+    result = publish.PublishResult(ok=True, mode="publish", publishedtags=["가", "지난태그"])
+    publish.reconciletags(result, PublishPlan(mode="publish", tags=["가"]))
+    assert result.tagsmissed == 0
     assert any("지난태그" in warning for warning in result.warnings)
 
 
-def test_published_tags_read_from_rss_not_the_post_html() -> None:
+def testpublishedtagsreadfromrssnottheposthtml() -> None:
     """글 HTML 의 tagNames 는 태그가 있어도 비어 있었다(2026-12-10 실측) — RSS 를 읽는다."""
-    publisher = NaverBlogPublisher("myblog", page=make_page())
+    publisher = NaverBlogPublisher("myblog", page=makepage())
     feed = (
         "<rss><channel>"
         "<item><guid>https://blog.naver.com/myblog/224511154952</guid>"
@@ -231,16 +231,16 @@ def test_published_tags_read_from_rss_not_the_post_html() -> None:
         "<item><guid>https://blog.naver.com/myblog/224511154953</guid><tag><![CDATA[]]></tag></item>"
         "</channel></rss>"
     )
-    publisher._rss = lambda: feed  # type: ignore[method-assign]
+    publisher.rss = lambda: feed  # type: ignore[method-assign]
     publisher.page.wait = lambda seconds: None  # type: ignore[attr-defined]
-    assert publisher.published_tags("https://blog.naver.com/myblog/224511154952") == ["가", "나 다"]
-    assert publisher.published_tags("https://blog.naver.com/PostView.naver?blogId=myblog&logNo=224511154953") == []
-    assert publisher.published_tags("https://blog.naver.com/myblog/224511154999") is None
+    assert publisher.publishedtags("https://blog.naver.com/myblog/224511154952") == ["가", "나 다"]
+    assert publisher.publishedtags("https://blog.naver.com/PostView.naver?blogId=myblog&logNo=224511154953") == []
+    assert publisher.publishedtags("https://blog.naver.com/myblog/224511154999") is None
     publisher.page.wait = lambda seconds: None  # type: ignore[attr-defined]
-    assert publisher.published_tags("https://blog.naver.com/myblog/224511154999", tries=1) is None
+    assert publisher.publishedtags("https://blog.naver.com/myblog/224511154999", tries=1) is None
 
 
-def test_log_no_from_post_url() -> None:
-    assert publish._log_no("https://blog.naver.com/deongdion/224511154952") == "224511154952"
-    assert publish._log_no("https://blog.naver.com/PostView.naver?blogId=x&logNo=224511154952") == "224511154952"
-    assert publish._log_no("https://blog.naver.com/x/postwrite") == ""
+def testlognofromposturl() -> None:
+    assert publish.postno("https://blog.naver.com/deongdion/224511154952") == "224511154952"
+    assert publish.postno("https://blog.naver.com/PostView.naver?blogId=x&logNo=224511154952") == "224511154952"
+    assert publish.postno("https://blog.naver.com/x/postwrite") == ""

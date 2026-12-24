@@ -9,7 +9,7 @@ blocks:
 - type: image
 - type: text
 - type: quote
-  pinned: default_center
+  pinned: defaultcenter
 - type: text
   pinned: section
 - type: image

@@ -1,5 +1,5 @@
 blocks:
-  cta_box:
+  ctabox:
     description: 가운데 굵은 문구 + 안내 박스
     blocks:
     - type: text
@@ -8,5 +8,5 @@ blocks:
       style:
         bold: true
     - type: quote
-      layout: default_center
+      layout: defaultcenter
       from: note
