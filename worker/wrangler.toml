@@ -1,0 +1,36 @@
+# ink — Cloudflare Worker + D1 세션 수신기 (https://ink.bloub.app)
+# Cloudflare 무료 티어(Worker + D1 + Static Assets)만 쓴다. 외부 의존성 없음.
+#
+# 1. D1 만들기
+#    wrangler d1 create ink
+#    → 출력된 database_id 를 아래 [[d1_databases]] 에 붙여 넣는다.
+# 2. 스키마 적용
+#    wrangler d1 execute ink --remote --file=./schema.sql
+# 3. 시크릿 (저장소·wrangler.toml 에 적지 않는다)
+#    wrangler secret put ADMIN     # 관리자 Bearer 토큰
+#    wrangler secret put KEY       # AES-GCM 32바이트 base64 키 (openssl rand -base64 32)
+# 4. 확장 zip 패키징
+#    python worker/pack.py         # worker/public/ink.zip
+# 5. 배포
+#    wrangler deploy               # https://ink.bloub.app
+
+name = "ink"
+main = "index.js"
+compatibility_date = "2026-12-01"
+
+# 정적 파일 — public/ink.zip 을 GET /download 가 내려준다.
+[assets]
+directory = "./public"
+binding = "ASSETS"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "ink"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+
+# 커스텀 도메인 ink.bloub.app 은 Cloudflare 대시보드 →
+# Workers & Pages → ink → Settings → Domains & Routes → Add → Custom domain 에서 붙인다.
+# (또는 아래 routes 주석을 풀고 지운다)
+# routes = [
+#   { pattern = "ink.bloub.app", custom_domain = true }
+# ]

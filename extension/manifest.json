@@ -1,12 +1,13 @@
 {
   "manifest_version": 3,
   "name": "ink 네이버 세션 전달",
-  "version": "0.1.0",
-  "description": "로그인된 네이버 블로그 세션(NID_AUT, NID_SES)을 이 PC의 ink 수신기로만 전달합니다.",
+  "version": "0.2.0",
+  "description": "로그인된 네이버 블로그 세션(NID_AUT, NID_SES)을 설정한 ink 수신기(https://ink.bloub.app 또는 이 PC loopback)로만 전달합니다.",
   "permissions": ["cookies", "storage"],
   "host_permissions": [
     "https://*.naver.com/*",
-    "http://127.0.0.1:8766/*"
+    "http://127.0.0.1:8766/*",
+    "https://ink.bloub.app/*"
   ],
   "background": { "service_worker": "background.js", "type": "module" },
   "action": {

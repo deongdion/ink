@@ -1,4 +1,4 @@
-"""Playwright 발행기 — 사용자 PC도 크롬 확장도 없이 피클/서버에서 발행한다.
+"""Playwright 발행기 — 사용자 PC도 크롬 확장도 없이 서버·에이전트에서 발행한다.
 
 네이버 글쓰기 화면(``blog.naver.com/{블로그id}/postwrite``)을 Playwright 로 열고,
 편집기가 쓰는 것과 **같은 길**로 문서를 얹는다.

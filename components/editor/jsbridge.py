@@ -1,4 +1,4 @@
-"""브라우저 브릿지 — 피클의 browser_evaluate(또는 Playwright)에서 바로 쓰는 JS 조각.
+"""브라우저 브릿지 — 에이전트의 browser_evaluate(또는 Playwright)에서 바로 쓰는 JS 조각.
 
 1급 길은 :mod:`components.publish` 의 Playwright 발행기다. 이 모듈은 그 길이
 막혔을 때(로그인 화면을 손으로 거쳐야 하는 환경, 이미 열려 있는 편집기 탭)를
@@ -387,7 +387,7 @@ def guide(scripts: Mapping[str, Any], wrote: bool, planned: bool) -> str:
     lines = [
         "# 브라우저에서 실행하기",
         "",
-        "피클의 `browser_evaluate`(또는 Playwright)로 아래 차례대로 실행한다.",
+        "에이전트의 `browser_evaluate`(또는 Playwright)로 아래 차례대로 실행한다.",
         "네이버 글쓰기 화면(`https://blog.naver.com/{블로그id}/postwrite`)이 열려 있어야 한다.",
         "",
         "1. 브릿지 심기 — 한 번만",

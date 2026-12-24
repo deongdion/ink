@@ -1,8 +1,9 @@
 """확장 전용 loopback 수신기 — 같은 PC의 브라우저 확장이 세션을 넘기는 유일한 길.
 
 * 바인딩은 ``127.0.0.1`` 뿐이다(0.0.0.0 금지, 터널로 노출하지 않는다).
-* ``POST /v1/session`` 하나만 받는다: ``Origin: chrome-extension://…``, ``Bearer``
-  페어링 토큰, ``application/json`` ≤ 8KB, NID_AUT·NID_SES 두 쿠키만.
+* ``PUT /session`` 하나만 받는다(옛 확장 호환 별칫 ``POST /v1/session``):
+  ``Origin: chrome-extension://…``, ``Bearer`` 페어링 토큰, ``application/json`` ≤ 8KB,
+  NID_AUT·NID_SES 두 쿠키만.
 * 받은 쿠키는 :class:`components.session.store.SessionStore` 로 원자적 0600 저장.
   응답·로그에는 쿠키 값을 절대 싣지 않는다(이름·만료 메타만).
 * ``GET /v1/health`` 는 토큰 없이 생존만 알린다.
@@ -271,6 +272,10 @@ class Handler(BaseHTTPRequestHandler):
             raise Error(401, DENIED, "페어링 토큰이 맞지 않습니다")
 
     # -- 메서드 ------------------------------------------------------------
+    def session_route(self) -> bool:
+        """세션 경로인가 — ``/session`` · ``/v1/session`` 둘 다 받는다."""
+        return self.path.split("?", 1)[0] in ("/session", "/v1/session")
+
     def do_OPTIONS(self) -> None:  # noqa: N802
         try:
             self.host()
@@ -278,12 +283,12 @@ class Handler(BaseHTTPRequestHandler):
         except Error as error:
             self.reject(error)
             return
-        if self.path.split("?", 1)[0] != "/v1/session":
+        if not self.session_route():
             self.send(404, {"ok": False, "code": "unknown", "error": "없는 경로입니다"})
             return
         self.send_response(204)
         self.send_header("Access-Control-Allow-Origin", origin)
-        self.send_header("Access-Control-Allow-Methods", "POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Methods", "PUT, POST, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "authorization, content-type")
         self.send_header("Access-Control-Max-Age", "600")
         self.send_header("Vary", "Origin")
@@ -301,12 +306,15 @@ class Handler(BaseHTTPRequestHandler):
             return
         self.send(404, {"ok": False, "code": "unknown", "error": "없는 경로입니다"})
 
+    def do_PUT(self) -> None:  # noqa: N802
+        self.do_POST()
+
     def do_POST(self) -> None:  # noqa: N802
         try:
             self.host()
             self.origin()
             self.token()
-            if self.path.split("?", 1)[0] != "/v1/session":
+            if not self.session_route():
                 raise Error(404, "unknown", "없는 경로입니다")
             size = length(self.headers)
             kind = str(self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()

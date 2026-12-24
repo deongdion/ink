@@ -386,6 +386,41 @@ body.options h1 {
   color: var(--inkfaint);
 }
 
+.card input.pin {
+  letter-spacing: 0.35em;
+  font-size: 18px;
+  text-align: center;
+}
+
+.card details {
+  margin: 0;
+}
+
+.card summary {
+  cursor: pointer;
+  color: var(--inkfaint);
+  font-size: 12.5px;
+  font-weight: 600;
+  list-style: none;
+}
+
+.card summary::-webkit-details-marker {
+  display: none;
+}
+
+.card summary::before {
+  content: "▸ ";
+  color: var(--inkfaint);
+}
+
+.card details[open] summary::before {
+  content: "▾ ";
+}
+
+.card details[open] summary {
+  margin-bottom: 4px;
+}
+
 .row {
   display: flex;
   align-items: center;
@@ -398,6 +433,10 @@ body.options h1 {
   min-height: 38px;
   padding: 0 18px;
   border-radius: var(--radiuspill);
+}
+
+.row button.primary {
+  flex: 0 0 auto;
 }
 
 .card ol {
