@@ -25,7 +25,7 @@ MODULES = ("selects.js", "core.js", "images.js", "document.js", "dialog.js", "ap
 HEADER = """/**
  * components 브라우저 브릿지 — 네이버 글쓰기 화면 안에서만 도는 순수 JS.
  *
- * 사용자 PC·크롬 확장이 필요 없다. 피클의 browser_evaluate(또는 Playwright의
+ * 사용자 PC·크롬 확장이 필요 없다. 에이전트의 browser_evaluate(또는 Playwright의
  * page.evaluate)로 이 파일을 한 번 실행해 두면 window.pen 이 생기고, 그 뒤로는
  * pen.* 함수만 부르면 된다. chrome.* API 는 하나도 쓰지 않는다.
  *

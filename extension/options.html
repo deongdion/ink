@@ -8,30 +8,43 @@
 </head>
 <body class="options">
   <h1>네이버 세션 전달 — 옵션</h1>
-  <p class="lead">이 확장은 NID_AUT·NID_SES 두 쿠키만 읽어, 이 PC의 ink 수신기로만 전달합니다.</p>
+  <p class="lead">이 확장은 NID_AUT·NID_SES 두 쿠키만 읽어, 설정한 ink 수신기로만 전달합니다.</p>
 
   <div class="card">
-    <label for="receiver">수신기 주소 (이 PC의 loopback 고정)</label>
-    <input id="receiver" type="text" value="http://127.0.0.1:8766" disabled>
+    <label for="receiver">수신기 주소</label>
+    <input id="receiver" type="url" value="https://ink.bloub.app" placeholder="https://ink.bloub.app" spellcheck="false" autocomplete="off">
+    <p class="hint">원격은 HTTPS(예: <code>https://ink.bloub.app</code>)만, <code>http://</code>는 이 PC의 loopback(<code>127.0.0.1</code>·<code>localhost</code>)만 됩니다.</p>
 
-    <label for="token">페어링 토큰</label>
-    <input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="components.session.pair() 로 만든 토큰을 붙여넣으세요">
-    <p class="hint">토큰은 이 PC의 <code>token</code> 파일에 있습니다. 원문은 이 화면에 저장된 뒤 다시 보여주지 않습니다.</p>
+    <label for="code">페어링 코드 (6자리)</label>
+    <input id="code" class="pin" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="one-time-code" spellcheck="false" placeholder="000000">
+    <p class="hint">관리자가 <code>POST /pair</code> 로 만든 5분짜리 코드를 넣으면, 이 기기의 토큰이 발급돼 영구 저장됩니다.</p>
 
     <div class="row">
-      <button id="save" class="primary" type="button">저장</button>
-      <button id="clear" class="secondary" type="button">토큰 지우기</button>
+      <button id="pair" class="primary" type="button">연결</button>
       <span id="status" class="status"></span>
     </div>
   </div>
 
   <div class="card">
+    <details>
+      <summary>고급 — 기기 토큰 직접 붙여넣기 (로컬 loopback 등)</summary>
+      <label for="token">기기 토큰</label>
+      <input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="발급받은 토큰을 붙여넣으세요">
+      <p class="hint">원문은 저장 뒤 다시 보여주지 않습니다. 위 주소 입력칸의 주소와 함께 저장됩니다.</p>
+      <div class="row">
+        <button id="save" class="secondary" type="button">토큰 저장</button>
+        <button id="clear" class="secondary" type="button">연결 지우기</button>
+      </div>
+    </details>
+  </div>
+
+  <div class="card">
     <p style="margin-bottom:10px"><strong>처음 한 번만 하면 됩니다.</strong></p>
     <ol>
-      <li>PC에서 <code>from components import session; session.pair()</code> 실행 → 토큰 파일이 생깁니다.</li>
-      <li>PC에서 <code>session.serve()</code> 실행(또는 PC 발행 시 자동 기동).</li>
-      <li>이 화면에 토큰을 붙여넣고 저장.</li>
-      <li>브라우저에서 네이버에 평소처럼 로그인하면 쿠키가 바뀔 때 자동으로 전달됩니다.</li>
+      <li>관리자가 <code>POST /pair</code> 로 6자리 코드를 만들고(5분 유효·1회용) 사용자에게 전달합니다.</li>
+      <li>이 화면에 수신기 주소와 코드를 넣고 <strong>연결</strong> — 기기 토큰이 발급되어 이 브라우저에 영구 저장됩니다.</li>
+      <li>브라우저에서 네이버에 평소처럼 로그인하면 쿠키가 바뀔 때마다 자동으로 전달됩니다.</li>
+      <li>토큰은 다시 입력할 필요가 없습니다. 필요하면 관리자가 <code>DELETE /tokens/:id</code> 로 폐기합니다.</li>
     </ol>
   </div>
   <script src="options.js"></script>

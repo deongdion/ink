@@ -2,20 +2,25 @@
 //
 // 원칙:
 //  * NID_AUT·NID_SES 두 쿠키만 읽는다. 쿠키 값은 저장·로그·화면 표시를 하지 않는다.
-//  * 같은 PC의 loopback 수신기(기본 http://127.0.0.1:8766)로만 보낸다.
+//  * 수신기는 설정한 곳 하나뿐이다 — HTTPS 원격(기본 제안 https://ink.bloub.app) 또는
+//    이 PC의 loopback(http://127.0.0.1:8766 · http://localhost:8766). 그 밖의 http 는 거부한다.
+//  * 기기 토큰은 chrome.storage.local 에 영구 저장한다 — 한 번 페어링하면 브라우저를 껐다 켜거나
+//    쿠키가 바뀌어도 다시 입력하지 않고 계속 자동 전송한다(서버에서 폐기하기 전까지 유효).
 //  * 쿠키 쓰기, 자동 로그인 POST, UA/webdriver 조작, 페이지 스크립트 주입은 없다.
 //  * 로그인은 사용자가 브라우저에서 평소처럼 직접 한다.
 
-const fallback = "http://127.0.0.1:8766";
+const fallback = "https://ink.bloub.app";
 const wanted = ["NID_AUT", "NID_SES"];
 const domains = [".naver.com", "naver.com"];
 const delay = 2500;
 
 let timer = null;
 
-function loopback(url) {
+// HTTPS 원격은 어디든, http 는 이 PC의 loopback 만.
+function allowed(url) {
   try {
     const parsed = new URL(url);
+    if (parsed.protocol === "https:") return true;
     return parsed.protocol === "http:" && (parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost");
   } catch (e) {
     return false;
@@ -106,10 +111,10 @@ async function fail(code, message) {
 async function deliver(reason) {
   const config = await load();
   if (!config.token) {
-    return fail("unpaired", "페어링 토큰이 없습니다 — 확장 옵션에서 붙여넣어 주세요.");
+    return fail("unpaired", "페어링이 필요합니다 — 확장 옵션에서 6자리 코드를 넣고 연결해 주세요.");
   }
-  if (!loopback(config.url)) {
-    return fail("wrong", "수신기 주소는 이 PC의 loopback(127.0.0.1)만 됩니다.");
+  if (!allowed(config.url)) {
+    return fail("wrong", "수신기 주소는 HTTPS(ink.bloub.app 등) 또는 이 PC의 loopback(127.0.0.1)만 됩니다.");
   }
   const cookies = await grab();
   if (cookies.length < wanted.length) {
@@ -122,8 +127,8 @@ async function deliver(reason) {
     cookies: cookies
   };
   try {
-    const response = await fetch(config.url.replace(/\/+$/, "") + "/v1/session", {
-      method: "POST",
+    const response = await fetch(config.url.replace(/\/+$/, "") + "/session", {
+      method: "PUT",
       headers: {
         "Content-Type": "application/json",
         "Authorization": "Bearer " + config.token
@@ -148,7 +153,7 @@ async function deliver(reason) {
     await badge(true);
     return { ok: true, ...delivery };
   } catch (e) {
-    return fail("offline", "로컬 수신기에 닿지 못했습니다 — 이 PC에서 components.session.serve() 가 떠 있는지 확인해 주세요.");
+    return fail("offline", "수신기에 닿지 못했습니다 — 주소와 연결 상태(ink.bloub.app 또는 이 PC의 components.session.serve())를 확인해 주세요.");
   }
 }
 
@@ -167,6 +172,11 @@ chrome.cookies.onChanged.addListener((change) => {
 
 chrome.runtime.onInstalled.addListener(() => {
   chrome.action.setBadgeText({ text: "" });
+});
+
+// 브라우저를 다시 켜면 저장된 기기 토큰으로 바로 한 번 전달한다.
+chrome.runtime.onStartup.addListener(() => {
+  schedule("startup");
 });
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {

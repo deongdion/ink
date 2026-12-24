@@ -1,4 +1,4 @@
-"""Naver login session — store, check, loopback receiver, blogid cache.
+"""Naver login session — store, check, loopback receiver, remote fetch, blogid cache.
 
 Public API::
 
@@ -10,6 +10,7 @@ Public API::
     session.check()                                    # {"loggedin", "blogid", "nickname", ...}
     session.pair()                                     # pairing token file for the extension
     session.serve()                                    # loopback receiver on 127.0.0.1:8766
+    session.fetch(url, token, blog=None)               # read the remote ink.bloub.app session
     session.clear()                                    # delete session file (+ blogid cache)
 """
 
@@ -21,6 +22,7 @@ from typing import Any, Callable, Iterable, Mapping
 from ..errors import EXPIRED, MISSING
 from . import meta as meta
 from .check import ENDPOINT, verify, ensure
+from .remote import BASE, fetch
 from .store import (
     COOKIES,
     DOMAINS,
@@ -193,6 +195,7 @@ __all__ = [
     "cookiesummary",
     "defaultstatepath",
     "ensureloggedin",
+    "fetch",
     "filterallowed",
     "hasalllogin",
     "haslogincookies",

@@ -1,6 +1,6 @@
 """집 PC에서 도는 발행 실행기 — **진짜 크롬 + 한국 집 IP**.
 
-발행 코드는 피클(해외 데이터센터)에서 돌지만, 네이버가 보는 접속 IP와 브라우저는
+발행 코드는 에이전트(해외 데이터센터)에서 돌지만, 네이버가 보는 접속 IP와 브라우저는
 지원 님 집 PC의 것이어야 한다. 이 실행기는 그 PC 안에서 돌며
 :class:`components.publish.NaverBlogPublisher` 에 **이미 열린 크롬 페이지**를 넘겨
 편집기 조립·발행을 맡는다.
@@ -9,7 +9,7 @@
 읽어 크롬 컨텍스트에 ``add_cookies`` 로 심는다. 세션이 없거나 만료됐으면 편집기를
 열기 전에 ``MISSING``/``EXPIRED`` 로 멈춘다(자동 로그인 시도 없음).
 
-    # PC 안에서 (피클이 /exec 로 부른다)
+    # PC 안에서 (에이전트가 /exec 로 부른다)
     python -m components.pc.runner --job job.json
 
 ``job.json``::

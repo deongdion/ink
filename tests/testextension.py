@@ -1,4 +1,4 @@
-"""브라우저 확장(MV3) 정적 검사 — 최소 권한·금지 행위·쿠키 값 처리."""
+"""브라우저 확장(MV3) 정적 검사 — 최소 권한·금지 행위·쿠키 값 처리·원격·페어링 UI."""
 
 from __future__ import annotations
 
@@ -16,7 +16,11 @@ def testpermission() -> None:
     data = manifest()
     assert data["manifest_version"] == 3
     assert sorted(data["permissions"]) == ["cookies", "storage"]
-    assert sorted(data["host_permissions"]) == ["http://127.0.0.1:8766/*", "https://*.naver.com/*"]
+    assert sorted(data["host_permissions"]) == [
+        "http://127.0.0.1:8766/*",
+        "https://*.naver.com/*",
+        "https://ink.bloub.app/*",
+    ]
     joined = json.dumps(data)
     for forbidden in ("<all_urls>", "scripting", "webRequest", "webNavigation", "tabs", "activeTab", "history",
                       "nativeMessaging", "content_scripts", "externally_connectable", "alarms"):
@@ -43,11 +47,34 @@ def testloopback() -> None:
                       "https://pc.rockp.in", "console.log"):
         assert forbidden not in source
     assert 'wanted = ["NID_AUT", "NID_SES"]' in source
-    assert "function loopback" in source and "127.0.0.1" in source
+    # HTTPS 원격은 어디든, http 는 loopback 만
+    assert "function allowed" in source and "127.0.0.1" in source
+    assert 'parsed.protocol === "https:"' in source
+    assert '"/session"' in source and '"PUT"' in source
+    # 기기 토큰은 chrome.storage.local 에 영구 저장, 브라우저 재시작 때도 자동 전달
+    assert 'chrome.storage.local.get(["url", "token"' in source
+    assert "chrome.runtime.onStartup" in source
     assert "https://*.naver.com" not in source  # 확장은 호스트 권한 말고 원격 주소를 모른다
     # 값은 저장소·화면으로 가지 않는다
     assert "cookies: cookies" in source  # 전송 본문에만 실린다
     assert "last" in source and "expires" in source
+
+
+def testpairing() -> None:
+    html = (EXT / "options.html").read_text(encoding="utf-8")
+    script = (EXT / "options.js").read_text(encoding="utf-8")
+    # 메인 UI — 수신기 주소 + 6자리 페어링 코드 + 연결 버튼
+    assert 'id="receiver"' in html and 'id="code"' in html and 'id="pair"' in html
+    assert "https://ink.bloub.app" in html
+    assert 'maxlength="6"' in html and 'inputmode="numeric"' in html
+    assert html.index('id="code"') < html.index("<details>")  # 수동 토큰은 접힌 보조
+    assert 'id="token"' in html and "<details>" in html
+    # 페어링 코드 → POST /pair/claim → 토큰 자동 저장
+    assert '"/pair/claim"' in script
+    assert "/^\\d{6}$/" in script
+    assert "chrome.storage.local.set" in script
+    assert "function allowed" in script and 'parsed.protocol === "https:"' in script
+    assert "http:" in script and "127.0.0.1" in script
 
 
 def testinformation() -> None:

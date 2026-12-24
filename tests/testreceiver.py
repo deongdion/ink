@@ -201,3 +201,25 @@ def testcreate(tmp_path: Path) -> None:
     assert created is True and len(token) >= 32
     token2, created2 = receiver.ensure(path)
     assert created2 is False and token2 == token
+
+
+def testalias(server) -> None:
+    """새 확장은 PUT /session — 옛 POST /v1/session 도 그대로 받는다."""
+    raw = json.dumps(payload()).encode("utf-8")
+    status, data, unused = request(server, "PUT", "/session", body=raw, headers=auth(server))
+    assert status == 200, data
+    assert data["ok"] is True and data["valid"] is True
+    assert data["names"] == ["NID_AUT", "NID_SES"]
+    assert server["session"].exists()
+    assert "secretaut" not in json.dumps(data)
+
+    status, unused, replies = request(
+        server, "OPTIONS", "/session",
+        headers={"Origin": EXTORIGIN, "Access-Control-Request-Method": "PUT"},
+    )
+    assert status == 204
+    assert replies.get("Access-Control-Allow-Origin") == EXTORIGIN
+    assert "PUT" in replies.get("Access-Control-Allow-Methods", "")
+
+    status, data, unused = postsession(server, payload(), token="wrongtoken")
+    assert status == 401 and data["code"] == "denied"

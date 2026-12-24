@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "ink"
 version = "0.3.0"
-description = "네이버 블로그 스마트에디터 ONE 블럭 컴포넌트 · 템플릿 · 채우기 · 발행 Python 라이브러리 (확장 세션 전달 포함)"
+description = "네이버 블로그 스마트에디터 ONE 블럭 컴포넌트 · 템플릿 · 채우기 · 발행 Python 라이브러리 (확장 세션 전달 · 원격 수신기 포함)"
 readme = "README.md"
 requires-python = ">=3.12"
 license = { text = "MIT" }
@@ -33,7 +33,7 @@ dev = ["pytest>=8", "playwright>=1.40", "Pillow>=10", "piexif>=1.1", "numpy>=1.2
 packages = ["components"]
 
 [tool.hatch.build.targets.sdist]
-include = ["components", "extension", "tests", "examples", "docs", "README.md"]
+include = ["components", "extension", "worker", "tests", "examples", "README.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
