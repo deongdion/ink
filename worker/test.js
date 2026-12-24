@@ -578,7 +578,7 @@ test("POST /start — 확장 등록: 세션 저장 + 확장 토큰 + 6자리 코
   assert.ok(data.token.length >= 40);
   assert.equal(data.blog, "myblog");
   assert.equal(data.nick, "지원");
-  assert.equal(data.user, "myblog"); // 감지된 블로그 아이디가 계정 키 — 임의의 account2 같은 이름을 만들지 않는다
+  assert.match(data.user, /^acct-[0-9a-f]{12}$/); // 블로그 아이디는 누구나 아니 계정 키로 쓰지 않는다
   assert.equal(data.device, "chrome");
   assert.equal(data.valid, true);
   assert.deepEqual(data.names, ["NID_AUT", "NID_SES"]);
@@ -632,6 +632,32 @@ test("POST /start — 블로그 아이디를 못 찾으면 무작위 내부 id +
   const token = db.prepare("SELECT * FROM tokens").get();
   assert.equal(token.user, answer.data.user);
   assert.equal(token.blog, null);
+});
+
+test("POST /start — 남의 블로그 아이디를 적어도 그 계정에 붙지 못한다", async () => {
+  const { env } = setup();
+  const owner = await begin(env, {}, "10.0.8.1");
+  const forged = jar().cookies.map((cookie) => ({ ...cookie, value: "forged" }));
+  const thief = await begin(env, { cookies: forged }, "10.0.8.2");
+  assert.equal(thief.status, 200);
+  assert.notEqual(thief.data.user, owner.data.user);
+
+  // 주인의 확장이 다시 전달해도 남의 토큰·코드로는 보이지 않는다
+  await call(env, "PUT", "/session", { token: owner.data.token, body: { ...jar(), blog: "myblog" } });
+  const agent = await call(env, "POST", "/pair/claim", { body: { code: thief.data.code }, headers: { "CF-Connecting-IP": "10.0.8.3" } });
+  for (const token of [thief.data.token, agent.data.token]) {
+    const read = await call(env, "GET", "/session?blog=myblog", { token });
+    assert.ok(!read.text.includes("secretaut"));
+  }
+  const own = await call(env, "GET", "/session", { token: owner.data.token });
+  assert.ok(own.text.includes("secretaut"));
+});
+
+test("POST /start — 같은 로그인을 가져온 브라우저는 쓰던 계정에 다시 붙는다", async () => {
+  const { env } = setup();
+  const first = await begin(env, {}, "10.0.8.4");
+  const again = await begin(env, {}, "10.0.8.5");
+  assert.equal(again.data.user, first.data.user);
 });
 
 test("GET /poll — 코드가 쓰이면 claimed, 새 코드를 만들면 다시 false", async () => {

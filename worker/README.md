@@ -6,6 +6,8 @@ Cloudflare **무료 티어**(Worker + D1 + Static Assets) 수신기다. 외부 �
 - 쿠키는 `NID_AUT`·`NID_SES` 만 골라 **AES-GCM** 으로 암호화해 D1 `sessions.blob` 에 저장한다(평문 없음).
 - 기기 토큰은 **SHA-256 해시만** 저장하고 상수 시간 비교한다. `role` 로 확장(`extension`)과 에이전트(`agent`)를 나눈다.
 - **기기 토큰은 만료가 없다** — 확장에서 **연결 해제**(`POST /stop`)하거나 `DELETE /tokens/:id` 로 폐기하기 전까지 계속 쓴다.
+- **`/start` 는 요청의 `blog` 를 계정으로 믿지 않는다.** 블로그 아이디는 공개 정보다. 저장된 세션과 같은 `NID_AUT` 를
+  가져온 브라우저만 쓰던 계정에 다시 붙고, 나머지는 새 `acct-…` 계정이 된다. 이 규칙을 풀면 남의 세션을 읽을 수 있다.
 - 6자리 페어링 코드만 **5분 TTL · 1회용**이다.
 - **관리자 토큰으로 남의 세션을 읽는 경로(`GET /session?user=`)는 없다.** 세션은 그 계정의 기기 토큰으로만 읽는다.
 
@@ -66,7 +68,8 @@ wrangler deploy               # https://ink.bloub.app
 
 ### 계정과 블로그는 다르다
 
-- `blog` 가 네이버 블로그 아이디다. `user` 는 계정 키일 뿐이니 블로그 아이디로 쓰지 않는다.
+- `user` 는 무작위 계정 키(`acct-<12 hex>`)이고 `blog` 가 네이버 블로그 아이디다. `user` 를 블로그 아이디로 쓰지 않는다.
+  (0.4 에서 연결한 계정은 `user` 가 블로그 아이디와 같을 수 있다.)
 - 확장이 `MyBlog.naver` 로 아이디를 못 찾으면 `blog` 는 `default` 로 저장된다. "모름"이라는 뜻이다.
   다음 전달 때 다시 찾아 그 이름으로 새로 저장한다.
 - `?blog=` 없이 읽으면 가장 최근에 올라온 세션이 온다. 사용자가 네이버 계정을 바꿨으면 다른 블로그일 수 있다.
@@ -125,12 +128,12 @@ curl -sS -X POST https://ink.bloub.app/start -H "Content-Type: application/json"
         {"name":"NID_AUT","value":"...","domain":".naver.com","path":"/","session":false,"expirationDate":1790000000},
         {"name":"NID_SES","value":"...","domain":".naver.com","path":"/","session":true}],
       "blog":"deongdion","nick":"지원","device":"chrome"}'
-# → {"ok":true,"token":"<확장 토큰>","code":"482913","blog":"deongdion","nick":"지원","user":"deongdion",...}
+# → {"ok":true,"token":"<확장 토큰>","code":"482913","blog":"deongdion","nick":"지원","user":"acct-3f9a1c0b7e52",...}
 
 # 에이전트가 하는 일 — 코드 클레임 (비인증)
 curl -sS -X POST https://ink.bloub.app/pair/claim -H "Content-Type: application/json" \
   -d '{"code":"482913","device":"agent"}'
-# → {"ok":true,"token":"<에이전트 토큰>","user":"deongdion","blog":"deongdion","nick":"지원",...}
+# → {"ok":true,"token":"<에이전트 토큰>","user":"acct-3f9a1c0b7e52","blog":"deongdion","nick":"지원",...}
 
 # 에이전트 — 최신 요청(브라우저가 켜져 있으면 live, 아니면 cache)
 curl -sS "https://ink.bloub.app/session?refresh=1" -H "Authorization: Bearer <에이전트 토큰>"
@@ -151,7 +154,7 @@ Python 에서는 `session.claim(code)` 가 `POST /pair/claim` 을 부르고,
 
 | 테이블 | 컬럼 | 비고 |
 | --- | --- | --- |
-| `users` | `id`, `label`, `created`, `want` | `id` = 계정 키(감지된 블로그 아이디 또는 `acct-…`, 영문·숫자·`._@-`, 1~64자). `want` = 강제 동기화 요청 시각(없으면 NULL) |
+| `users` | `id`, `label`, `created`, `want` | `id` = 계정 키(`acct-…` 또는 관리자가 정한 이름, 영문·숫자·`._@-`, 1~64자). `want` = 강제 동기화 요청 시각(없으면 NULL) |
 | `tokens` | `id`, `user`, `device`, `hash`, `role`, `blog`, `nick`, `created`, `used`, `revoked` | `hash` = SHA-256 hex. **만료 컬럼 없음(영구)**. `role` = `extension` \| `agent`. `blog`·`nick` = 감지된 값 |
 | `codes` | `code`, `user`, `device`, `blog`, `nick`, `expires`, `used` | 6자리 문자열, `expires` = +5분, `used` 채우면 1회 소진 |
 | `sessions` | `user`, `blog`, `device`, `nick`, `blob`, `iv`, `valid`, `names`, `expires`, `updated` | PK `(user, blog)`. `blob` = AES-GCM 암호문(base64), `iv` = 12바이트 base64 |
@@ -175,5 +178,5 @@ node --test worker/test.js     # Node 24 (node:sqlite 메모리 DB 에 schema.sq
 python worker/pack.py --check  # public/ink.zip 이 extension/ 과 같은지
 ```
 
-`test.js` 는 암호화/복호화, 토큰 해시·폐기, `/start`·`/code`·`/poll`·`/stop`, 코드 TTL·1회 소진·rate-limit,
+`test.js` 는 암호화/복호화, 토큰 해시·폐기, `/start`(남의 아이디로 계정 탈취 불가 포함)·`/code`·`/poll`·`/stop`, 코드 TTL·1회 소진·rate-limit,
 `/session` PUT/GET/DELETE, `refresh=1` 의 `source: live` / `source: cache`, `/download` 헤더·본문을 실제 핸들러로 검증한다.
