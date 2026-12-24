@@ -222,12 +222,12 @@ def testprice() -> None:
 
 def testback() -> None:
     dialog = excerpt()
-    for step in ("'check?'", "'count?'", "'strip'", "'retry'", "'wipe'"):
+    for step in ("'check?'", "'peek'", "'strip'", "'retry'", "'wipe'"):
         assert step in dialog
-    for handler in ("ready", "tally", "strip", "retry", "wipe"):
+    for handler in ("ready", "peek", "strip", "retry", "wipe"):
         assert f"function {handler}(" in dialog
     run = dialog[dialog.index("async function dialog") :]
-    for needle in ("check?", "count?", "strip", "retry", "detail"):
+    for needle in ("check?", "peek", "strip", "retry", "detail"):
         assert needle in run
     # Enter 를 한 번만 누르고 포기하지 않는다
     assert "retries < TIMEOUT.tries" in run
@@ -248,9 +248,8 @@ def testoutside() -> None:
     assert "extra:" in dialog
     run = dialog[dialog.index("async function dialog") :]
     assert "detail.extra" in run
-    assert "detail.left" in run
     # 지워지지 않는 칩에 걸려 끝없이 돌지 않는다
-    assert "stall < 3" in run
+    assert "stall < 4" in run
 
 
 def testemail() -> None:
@@ -258,10 +257,9 @@ def testemail() -> None:
     dialog = excerpt()
     run = dialog[dialog.index("async function dialog") :]
     run = run[: run.index("if (plan.date)")]
-    assert "pre.missing" in run and "pre.extra" in run
-    assert "지울 필요 없이 그대로 둔다" in run
-    # 계획에 없는 칩이 있을 때만 지운다
-    assert "strip" in run
+    # 계획에 없는 칩이 있을 때만, 그 칩만 지운다
+    assert "pre.extra.length" in run and "strip" in run
+    assert "wanted.indexOf(key(el)) < 0" in dialog
 
 
 def testhealth() -> None:

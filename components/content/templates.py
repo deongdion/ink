@@ -60,7 +60,7 @@ class Spec:
     options: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
-    def parse(cls, item: Any) -> "BlockSpec":
+    def parse(cls, item: Any) -> "Spec":
         if isinstance(item, Spec):
             return item
         if isinstance(item, str):
@@ -129,7 +129,7 @@ class Template:
             name=str(data.get("name") or name or "unnamed"),
             blocks=[Spec.parse(item) for item in items],
             description=str(data.get("description") or ""),
-            sheet=dict(data.get("textStyle") or data.get("textstyle") or {}),
+            sheet=dict(data.get("textStyle") or data.get("style") or {}),
             title=str(data.get("title") or ""),
             defaults=dict(data.get("defaults") or {}),
             version=int(data.get("version") or 1),

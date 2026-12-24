@@ -14,6 +14,7 @@
 
 const BASE = "https://ink.bloub.app";
 const MINE = "https://blog.naver.com/MyBlog.naver"; // 네이버의 "내 블로그" 링크
+const HOME = "https://blog.naver.com/PostList.naver?blogId="; // 별명이 적힌 블로그 첫 화면
 const wanted = ["NID_AUT", "NID_SES"];
 const domains = [".naver.com", "naver.com"];
 const delay = 2500;
@@ -104,17 +105,49 @@ async function here() {
 
 // "내 블로그" 링크는 로그인된 브라우저를 blog.naver.com/<아이디> 로 보낸다. 도착한 주소에서 아이디를 읽는다.
 // (BlogUserInfo.naver 는 네이버 페이지에서 온 요청이 아니면 csrf 오류로 거절해 확장에서는 늘 실패한다.)
-// 실패해도 연결은 쿠키만으로 진행한다(다음에 전달할 때 다시 찾는다). 닉네임은 이 길로 알 수 없다.
+// 실패해도 연결은 쿠키만으로 진행한다(다음에 전달할 때 다시 찾는다).
 async function detect() {
   try {
     const response = await fetch(MINE, { credentials: "include", cache: "no-store" });
     const url = new URL(response.url);
     if (!response.ok || url.hostname !== "blog.naver.com") return null; // 로그인 화면으로 갔다
     const blog = url.searchParams.get("blogId") || url.pathname.split("/")[1] || "";
-    return /^[A-Za-z0-9_-]{2,64}$/.test(blog) ? { blog: blog, nick: "" } : null;
+    return /^[A-Za-z0-9_-]{2,64}$/.test(blog) ? { blog: blog, nick: await alias(blog) } : null;
   } catch (e) {
     return null;
   }
+}
+
+// 블로그 첫 화면에 적힌 별명(var nickName = '…'). 팝업에 보여 줄 이름일 뿐이라 못 찾으면 비워 둔다.
+async function alias(blog) {
+  try {
+    const response = await fetch(HOME + encodeURIComponent(blog), { cache: "no-store", signal: AbortSignal.timeout(5000) });
+    if (!response.ok) return "";
+    const match = /\bnickName = '((?:[^'\\\n]|\\.)*)'/.exec(await response.text());
+    return match ? plain(match[1]).trim().slice(0, 40) : "";
+  } catch (e) {
+    return "";
+  }
+}
+
+// 팝업을 열면 지금 로그인한 블로그와 별명을 다시 본다. 별명은 쿠키가 그대로여도 바뀌고,
+// 계정을 바꾼 직후에는 아이디를 못 찾았을 수 있다. 달라졌으면 새 이름으로 다시 전달한다.
+let looked = 0;
+async function look(config) {
+  if (!config.token || Date.now() - looked < 60000) return;
+  looked = Date.now();
+  const found = await detect();
+  if (!found) return;
+  if (found.blog !== config.blog || (found.nick && found.nick !== config.nick)) await deliver("renamed");
+}
+
+// 페이지 스크립트 속 글자 → 보통 글자 (\uXXXX · \' · &amp;)
+function plain(text) {
+  const marks = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" };
+  return text
+    .replace(/\\u([0-9a-fA-F]{4})/g, (all, hex) => String.fromCharCode(parseInt(hex, 16)))
+    .replace(/\\(.)/g, "$1")
+    .replace(/&(amp|lt|gt|quot|#39);/g, (all, name) => marks[name]);
 }
 
 async function badge(ok) {
@@ -259,7 +292,9 @@ async function deliver(reason) {
   const found = await detect();
   const same = reason !== "changed";
   const blog = found ? found.blog : same ? config.blog : "";
-  const nick = found ? found.nick : same ? config.nick : "";
+  // 별명만 못 읽었으면 같은 블로그일 때 알던 별명을 그대로 둔다.
+  const known = blog && blog === config.blog ? config.nick : "";
+  const nick = found ? found.nick || known : same ? config.nick : "";
   const body = {
     schema: 1,
     captured: stamp(),
@@ -376,6 +411,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       if (message.watch) await poll();
       const config = await load();
       const local = await here();
+      look(config);
       sendResponse({
         ok: true,
         local: local,

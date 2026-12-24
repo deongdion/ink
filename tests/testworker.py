@@ -89,7 +89,7 @@ def testpackage() -> None:
         for name in names:
             assert (EXT / name).is_file(), name
         assert archive.read("manifest.json") == (EXT / "manifest.json").read_bytes()
-        assert b'"version": "0.5.0"' in archive.read("manifest.json")
+        assert b'"version": "0.5.1"' in archive.read("manifest.json")
 
 
 def testreadme() -> None:

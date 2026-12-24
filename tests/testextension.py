@@ -15,7 +15,7 @@ def manifest() -> dict:
 def testpermission() -> None:
     data = manifest()
     assert data["manifest_version"] == 3
-    assert data["version"] == "0.5.0"
+    assert data["version"] == "0.5.1"
     assert sorted(data["permissions"]) == ["alarms", "cookies", "storage"]
     # 수신기 주소는 https://ink.bloub.app 고정 — loopback 호스트 권한도 없다
     assert sorted(data["host_permissions"]) == [

@@ -9,8 +9,8 @@
   기준이라(굵은 fs19 인용구) 여기까지 흔들면 품질 검사가 오탐한다.
 * ``seed`` 를 주면 같은 벌이 다시 나온다 — 테스트·재현용.
 
-    >>> profile = StyleProfile.random(seed=7)
-    >>> profile.font in StyleProfile.FONTS
+    >>> profile = Profile.random(seed=7)
+    >>> profile.font in Profile.FONTS
     True
 """
 
@@ -64,7 +64,7 @@ class Profile:
     # -- 뽑기 --------------------------------------------------------------
     @classmethod
     def random(cls, rng: random.Random | None = None, *, seed: int | None = None,
-               avoid: Sequence["StyleProfile"] | None = None) -> "StyleProfile":
+               avoid: Sequence["Profile"] | None = None) -> "Profile":
         """한 벌 뽑기 — 직전 글들과 같은 조합이 나오면 다시 뽑는다."""
         rng = rng or random.Random(seed)
         seen = {p.key for p in (avoid or [])}

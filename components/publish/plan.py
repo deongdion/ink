@@ -142,14 +142,14 @@ def dialog(plan: Plan, *, now: datetime | None = None) -> dict[str, Any]:
     tags = [tag for tag in tags if tag][:30]
     out: dict[str, Any] = {
         "category": plan.category or "",
-        "categoryNo": plan.number or "",
+        "number": plan.number or "",
         "parent": plan.parent or "",
         "tags": tags,
         "visibility": plan.visibility or "",
     }
     if plan.mode == "schedule":
         if not plan.at:
-            raise Fault("예약발행에는 scheduleat 이 필요합니다", code="schedule", exitcode=2)
+            raise Fault("예약발행에는 schedule='YYYY-MM-DD HH:MM' 이 필요합니다", code="schedule", exitcode=2)
         at = when(plan.at, now=now)
         minute = (at.minute // 10) * 10
         out.update(
@@ -178,15 +178,16 @@ def code(message: str) -> str:
 
 
 __all__ = [
-    "EDITORURL",
     "SEOUL",
+    "URL",
     "VISIBILITY",
-    "NotConfigured",
-    "PublishBlocked",
-    "PublishError",
-    "PublishPlan",
-    "PublishResult",
-    "blockedcodefor",
-    "dialogplan",
-    "parseschedule",
+    "Error",
+    "Missing",
+    "Blocked",
+    "Plan",
+    "Result",
+    "when",
+    "dialog",
+    "log",
+    "code",
 ]

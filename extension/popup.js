@@ -5,6 +5,7 @@
 
   const $ = (id) => document.getElementById(id);
   const every = 2000;
+  const fresh = 5000;
   // 자주 보는 오류는 짧게. 나머지는 수신기가 준 말을 그대로 보여 준다.
   const words = {
     missing: "네이버에 다시 로그인하면 알아서 전달해요.",
@@ -13,11 +14,11 @@
   };
   // 온보딩의 단계. 어느 단계인지는 저장된 상태가 정하니, 팝업을 닫았다 열어도 이어진다.
   const guide = {
-    login: { at: 0, title: "네이버에 로그인해 주세요", text: "로그인하고 이 창을 다시 열면 이어서 할 수 있어요.", next: "네이버 로그인 열기", mood: ["idle", "curious"], act: login },
-    connect: { at: 1, title: "이 브라우저를 연결할게요", text: "네이버 로그인 쿠키를 암호화해 ink.bloub.app에 보관해요. 연결한 에이전트가 이 로그인으로 블로그에 글을 쓸 수 있어요.", next: "연결하기", mood: ["idle", "auto"], act: connect },
-    code: { at: 2, title: "에이전트에게 코드를 알려 주세요", text: "시간이 지나면 새 코드로 바뀌고, 에이전트가 쓰면 저절로 넘어가요.", next: "코드 복사", mood: ["listening", "auto"], act: copy, later: true },
-    stale: { at: 2, title: "새 코드를 받지 못했어요", text: "앞의 코드는 시간이 지나 쓸 수 없어요.", next: "다시 받기", mood: ["idle", "sorry"], act: renew, later: true },
-    done: { at: 3, title: "에이전트가 연결됐어요", text: "이제 로그인이 바뀔 때마다 알아서 전달해요.", next: "확인", mood: ["idle", "proud"], act: dismiss }
+    login: { at: 0, state: "로그인 기다리는 중", title: "네이버에 로그인해 주세요", text: "로그인하고 이 창을 다시 열면 이어서 할 수 있어요.", next: "네이버 로그인 열기", mood: ["idle", "curious"], act: login },
+    connect: { at: 1, state: "연결 대기 중", title: "이 브라우저를 연결할게요", text: "네이버 로그인 쿠키를 암호화해 ink.bloub.app에 보관해요. 연결한 에이전트가 이 로그인으로 블로그에 글을 쓸 수 있어요.", next: "연결하기", mood: ["idle", "auto"], act: connect },
+    code: { at: 2, state: "에이전트 기다리는 중", title: "에이전트에게 코드를 알려 주세요", text: "시간이 지나면 새 코드로 바뀌고, 에이전트가 쓰면 저절로 넘어가요.", next: "코드 복사", mood: ["listening", "auto"], act: copy, later: true },
+    stale: { at: 2, state: "코드 만료됨", title: "새 코드를 받지 못했어요", text: "앞의 코드는 시간이 지나 쓸 수 없어요.", next: "다시 받기", mood: ["idle", "sorry"], act: renew, later: true },
+    done: { at: 3, state: "연결됨", title: "에이전트가 연결됐어요", text: "이제 로그인이 바뀔 때마다 알아서 전달해요.", next: "확인", mood: ["idle", "proud"], act: dismiss }
   };
 
   let step = "";
@@ -36,9 +37,17 @@
     $("avatar").setAttribute("expression", expression || "auto");
   }
 
-  function plate(text, settled) {
-    $("badge").textContent = text;
-    $("badge").dataset.settled = String(Boolean(settled));
+  // 아바타 아래에는 늘 블로그 별명을 둔다. 모르면 아이디라도, 연결 전이면 아무것도 두지 않는다.
+  function name(status) {
+    const text = status.paired ? status.nick || status.blog || "" : "";
+    $("name").hidden = !text;
+    $("name").textContent = text;
+    $("name").title = text;
+  }
+
+  // 이름 아래에는 지금 무슨 일이 벌어지는지 적는다. 바뀌는 대로 따라 바뀐다.
+  function plate(text) {
+    if ($("badge").textContent !== text) $("badge").textContent = text;
   }
 
   function say(text, bad) {
@@ -85,6 +94,7 @@
   // 시간이 지난 코드는 누르지 않아도 새 코드로 바꾼다. 화면은 새 코드가 올 때까지 그대로 둔다.
   function swap() {
     busy = true;
+    plate("새 코드 받는 중");
     chrome.runtime.sendMessage({ type: "renew" }, (result) => {
       const failed = chrome.runtime.lastError || !result;
       busy = false;
@@ -112,10 +122,11 @@
     const now = guide[step];
     $("guide").hidden = !now;
     $("status").hidden = Boolean(now);
-    $("badge").hidden = Boolean(now);
+    name(status);
     $("options").hidden = false;
 
     if (now) {
+      plate(now.state);
       $("title").textContent = now.title;
       $("text").textContent = now.text;
       if (!$("next").dataset.said) $("next").textContent = now.next;
@@ -135,7 +146,6 @@
     }
 
     $("who").textContent = !local.valid ? "로그인 필요" : status.blog || "로그인됨";
-    $("who").title = status.nick || "";
     $("expiryrow").hidden = !local.valid;
     $("expiry").textContent = local.expires ? local.expires.slice(0, 10).split("-").map(Number).join(". ") + "." : "브라우저를 닫을 때";
     $("expiry").title = local.expires || "";
@@ -153,10 +163,10 @@
       plate("전달 안 됨");
       feel("idle", "sorry");
     } else if (last) {
-      plate("전달됨", true);
+      plate(Date.now() - new Date(last.at).getTime() < fresh ? "전달됨" : "대기 중"); // 저절로 전달된 것도 알린다
       feel("idle", "smile");
     } else {
-      plate("전달 준비됨", true);
+      plate("대기 중");
       feel("idle");
     }
     const news = !local.valid ? { text: words.missing } : fault ? { text: explain(fault), bad: true } : null;
@@ -185,6 +195,7 @@
     say("");
     button.disabled = true;
     if (doing) button.textContent = doing;
+    plate(type === "renew" ? "코드 만드는 중" : doing);
     feel("working");
     chrome.runtime.sendMessage({ type: type }, (result) => {
       const failed = chrome.runtime.lastError || !result;
@@ -240,7 +251,6 @@
       login();
       return;
     }
-    plate("전달 중");
     ask("deliver", $("deliver"), "전달 중");
   });
 
@@ -267,5 +277,7 @@
 
   setInterval(tick, 1000);
   setInterval(refresh, every);
+  // 뒤에서 저절로 전달하거나 로그인이 바뀌면 기다리지 않고 바로 보여 준다.
+  if (chrome.storage.onChanged) chrome.storage.onChanged.addListener(() => refresh());
   refresh();
 })();

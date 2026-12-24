@@ -36,6 +36,24 @@
     };
   }
 
+  /** 한 장을 붙여넣고 결과를 기다린다 → {image} | {error} */
+  async function send(item, name, timeout, before) {
+    dismiss();
+    var shot = paste(item.base64, item.mime || 'image/png', name);
+    if (shot && shot.error) return { error: shot.error };
+    var started = Date.now();
+    while (Date.now() - started < timeout) {
+      await sleep(300);
+      var popup = dismiss();
+      if (popup && popup.failed) return { error: popup.text || '업로드 거부' };
+      var ready = models().filter(function (img) {
+        return !before[img.id] && /^https?:\/\/[^/]*pstatic\.net\//.test(img.src || '');
+      })[0];
+      if (ready) return { image: ready };
+    }
+    return { error: '업로드가 끝나지 않았어요' };
+  }
+
   /**
    * 사진 여러 장을 붙여넣고, 네이버가 올려 준 주소(pstatic)가 될 때까지 기다린다.
    * items: [{key, base64, mime, name}]  → uploads 기록 배열
@@ -46,34 +64,19 @@
     var out = [];
     for (var i = 0; i < items.length; i += 1) {
       var item = items[i];
+      var name = item.name || ('image-' + i + '.png');
       var before = {};
       models().forEach(function (img) { before[img.id] = true; });
-      dismiss();
-      var shot = paste(item.base64, item.mime || 'image/png', item.name || ('image-' + i + '.png'));
-      if (shot && shot.error) {
-        out.push({ src: item.key || '', error: shot.error });
-        continue;
+      // 네이버가 업로드 열쇠를 가끔 한두 번 거절하거나 답하지 않는다. 늦게 온 앞의 것도 받아 준다.
+      // 여기서 겹쳐 올라간 사진은 place() 가 문서를 통째로 갈아 끼우니 글에 남지 않는다.
+      var got = null;
+      // 한 번 거절되면 바로 다음 것은 요청도 나가지 않고 실패해서, 두 번 거절을 넘기려면 다섯 번이 든다.
+      var until = Date.now() + timeout;
+      for (var a = 0; a < 5 && !(got && got.image) && Date.now() < until; a += 1) {
+        if (a) await sleep(opts.pause || 1500);
+        got = await send(item, name, timeout / 3, before);
       }
-      var started = Date.now();
-      var found = null;
-      var saw = false;
-      while (Date.now() - started < timeout) {
-        await sleep(300);
-        var popup = dismiss();
-        if (popup && popup.failed) {
-          out.push({ src: item.key || '', error: popup.text || '업로드 거부' });
-          found = null;
-          break;
-        }
-        var fresh = models().filter(function (img) { return !before[img.id]; });
-        if (!saw && fresh.length) saw = true;
-        var ready = fresh.filter(function (img) { return /^https?:\/\/[^/]*pstatic\.net\//.test(img.src || ''); })[0];
-        if (ready) { found = ready; break; }
-      }
-      if (found) out.push(record(found, item.key));
-      else if (!out.length || !out[out.length - 1].error) {
-        out.push({ src: item.key || '', error: '업로드가 끝나지 않았어요' });
-      }
+      out.push(got.image ? record(got.image, item.key) : { src: item.key || '', error: got.error });
     }
     return out;
   }

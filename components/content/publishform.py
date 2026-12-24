@@ -32,6 +32,17 @@ WIDTH = 936
 
 SPAN, TALL = 185, 160
 
+#: 우리 모양 이름 → 네이버가 받는 이름. 네이버 값에는 밑줄이 있다 — 여기 말고 다른 데서 바꾸지 않는다.
+QUOTES = {
+    "default": "default",
+    "quotationline": "quotation_line",
+    "quotationbubble": "quotation_bubble",
+    "quotationcorner": "quotation_corner",
+    "quotationunderline": "quotation_underline",
+    "quotationpostit": "quotation_postit",
+}
+CARDS = {"largeimage": "large_image", "imageleft": "image_left", "imageright": "image_right"}
+
 
 class Sentinel:
     def __repr__(self) -> str:  # pragma: no cover - 디버깅용
@@ -299,6 +310,7 @@ def ghost(component: Mapping[str, Any], *, align: str | None = None) -> dict[str
         "contentMode": "fit",
         "origin": {"srcFrom": "copyUrl", "@ctype": "imageOrigin"},
         "ai": False,
+        "@ctype": "image",
     }
     if align:
         out["align"] = align
@@ -577,7 +589,7 @@ def quotation(builder: Builder, component: Mapping[str, Any]) -> None:
     builder.components.append(
         {
             "id": make(),
-            "layout": component.get("layout") or "default",
+            "layout": QUOTES.get(str(component.get("layout") or "default"), component.get("layout")),
             "value": lines(component.get("value"), builder.font, builder.align, True),
             "source": lines(source, builder.font, builder.align, True) if source else None,
             "align": component.get("align") or builder.align or ALIGN,
@@ -641,7 +653,7 @@ def link(builder: Builder, component: Mapping[str, Any]) -> None:
     builder.components.append(
         {
             "id": make(),
-            "layout": component.get("layout") or "largeimage",
+            "layout": CARDS.get(str(component.get("layout") or "largeimage"), component.get("layout")),
             "title": summary.get("title") or component.get("title") or "",
             "domain": summary.get("domain") or component.get("domain") or "",
             "link": component.get("link"),
@@ -687,7 +699,7 @@ def build(
 
     ``uploads``: 우리 이미지 주소 → 업로드 결과. 못 채운 이미지 블록은 뺀다.
     ``signs``: 링크 URL → oglink 응답(``oglinkSign`` + ``oglink.summary``).
-    ``allowurlimages``: 주소만 있는 사진(``hiddenImage``)을 본문에 주소째 싣는다.
+    ``external``: 주소만 있는 사진(``hiddenImage``)을 본문에 주소째 싣는다.
     기본값은 빼는 것 — 그런 사진은 블라이가 '히든'으로 세고, 제목 배경도 같은 이유로 만들지 않는다.
     뺐거나 못 올린 사진은 결과의 ``warnings`` 에 남는다.
     """

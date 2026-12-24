@@ -14,7 +14,8 @@
 
     <header class="identity">
       <agent-avatar id="avatar" follow-pointer aria-label="Bloub"><img src="images/avatar.png" alt=""></agent-avatar>
-      <h1 id="badge" class="plate" data-settled="false" role="status">확인 중</h1>
+      <h1 id="name" class="plate" hidden></h1>
+      <p id="badge" class="state" role="status">확인 중</p>
     </header>
 
     <!-- 처음 한 번: 로그인 → 연결 → 코드 → 완료. 한 번에 한 가지만 보인다. -->
@@ -36,7 +37,7 @@
       <div class="card">
         <div class="row">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/></svg>
-          <span class="label">네이버</span>
+          <span class="label">블로그</span>
           <span id="who" class="value">—</span>
         </div>
         <div id="expiryrow" class="row" hidden>
