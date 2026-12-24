@@ -1,10 +1,11 @@
-"""발행 확인 · 태그 재확인 — 팝업 칩이 아니라 글에 실제로 붙은 태그(RSS)로 본다."""
+"""발행 확인 · 태그 재확인 — 팝업 칩이 아니라 글에 실제로 붙은 태그로 본다."""
 
 from __future__ import annotations
 
 import re
 import time
 from typing import Any, Callable, TYPE_CHECKING
+from urllib.parse import unquote
 
 from .. import net
 from .plan import Plan, Result, log
@@ -23,6 +24,18 @@ def parse(feed: str, log: str) -> list[str] | None:
         if not tag:
             return []
         return [part.strip() for part in tag.group(1).split(",") if part.strip()]
+    return None
+
+
+def listed(raw: Any, no: str) -> list[str] | None:
+    """``BlogTagListInfo.naver`` 응답 → 태그. 글이 목록에 없으면 ``None``(모름)."""
+    try:
+        rows = net.parse(raw)["taglist"]
+    except (net.Error, KeyError, TypeError, AttributeError):
+        return None
+    for row in rows if isinstance(rows, list) else []:
+        if isinstance(row, dict) and str(row.get("logno")) == no:
+            return [part.strip() for part in unquote(str(row.get("tagName") or "")).split(",") if part.strip()]
     return None
 
 
@@ -96,7 +109,7 @@ def published(
     return None
 
 
-def confirm(publisher: "NaverBlogPublisher", source: str, plan: Plan, *, timeout: float = 60.0) -> bool:
+def confirm(publisher: "Publisher", source: str, plan: Plan, *, timeout: float = 60.0) -> bool:
     """발행 단추를 누른 뒤 — 편집기 주소를 떠나 블로그 글로 갔는가."""
     from ..editor import jsbridge
 
@@ -123,11 +136,11 @@ def confirm(publisher: "NaverBlogPublisher", source: str, plan: Plan, *, timeout
 
 
 __all__ = [
-    "postno",
-    "rsstags",
-    "tagkey",
-    "fetchrss",
-    "publishedtags",
-    "reconciletags",
-    "waitpublished",
+    "parse",
+    "listed",
+    "key",
+    "tags",
+    "rss",
+    "published",
+    "confirm",
 ]

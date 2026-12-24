@@ -41,20 +41,21 @@ from .plan import (
 )
 
 __all__ = [
-    "EDITORURL",
+    "URL",
     "VISIBILITY",
-    "NaverBlogPublisher",
-    "NotConfigured",
-    "PlaywrightPage",
-    "PublishBlocked",
-    "PublishError",
-    "PublishPlan",
-    "PublishResult",
-    "postno",
-    "dialogplan",
-    "parseschedule",
-    "publishdocument",
-    "reconciletags",
+    "Missing",
+    "Blocked",
+    "Error",
+    "Plan",
+    "Result",
+    "log",
+    "dialog",
+    "when",
+    "tags",
+    "Page",
+    "Publisher",
+    "heading",
+    "run",
 ]
 
 
@@ -141,14 +142,14 @@ class Publisher:
         self.warnings: list[str] = []
 
     # -- 수명 --------------------------------------------------------------
-    def __enter__(self) -> "NaverBlogPublisher":
+    def __enter__(self) -> "Publisher":
         self.start()
         return self
 
     def __exit__(self, *exc: Any) -> None:
         self.close()
 
-    def start(self) -> "NaverBlogPublisher":
+    def start(self) -> "Publisher":
         if self.page is not None:
             return self
         try:
@@ -165,8 +166,8 @@ class Publisher:
             state = session.readstate(self.state, self.cookies)
         if not state:
             raise Missing(
-                "네이버 로그인 세션이 없습니다 — session.save(session.fetch(token=토큰)) 로 "
-                "받아 저장하세요. 토큰은 확장의 6자리 코드를 session.claim(code) 에 넣어 받습니다(README 2장)",
+                "네이버 로그인 세션이 없습니다 — session.connect() 를 부르세요. "
+                "처음이면 사용자에게 6자리 코드를 받아 session.connect('코드') 로 부릅니다",
                 code="missing",
             )
         self.play = sync_playwright().start()
@@ -334,7 +335,7 @@ class Publisher:
         try:
             result = self.call(jsbridge.dialog(form))
         except Exception as error:  # noqa: BLE001 — 대화상자 어느 단계든 여기로 온다
-            message = str(error)
+            message = reason(error)
             raise Blocked(
                 f"발행 대화상자에서 멈췄습니다 — 발행하지 않았어요: {message}",
                 code=code(message),
@@ -358,8 +359,25 @@ class Publisher:
         }
 
     def published(self, url: str, *, tries: int = 4, pause: float = 4.0) -> list[str] | None:
-        """발행된 글에 실제로 붙은 태그 — RSS 의 ``<tag>`` 로 확인한다."""
+        """발행된 글에 실제로 붙은 태그 — 글의 태그 목록으로, 못 읽으면 RSS 의 ``<tag>`` 로."""
+        found = self.labels(url)
+        if found is not None:
+            return found
         return verify.published(self.rss, url, tries=tries, pause=pause, wait=self.page.wait)
+
+    def labels(self, url: str) -> list[str] | None:
+        """글 하나의 태그 목록. 로그인한 화면에서 읽어 비공개 글도 보인다."""
+        no = log(url)
+        if not no:
+            return None
+        try:
+            raw = self.page.evaluate(
+                "async (path) => { const r = await fetch(path); return r.ok ? await r.text() : null; }",
+                f"/BlogTagListInfo.naver?blogId={self.id}&logNoList={no}&logType=mylog",
+            )
+        except Exception:  # noqa: BLE001 — 확인은 덤이다
+            return None
+        return verify.listed(raw, no)
 
     def rss(self) -> str | None:
         """블로그 RSS 원문 — 같은 PC(한국 IP)에서 받는다."""
@@ -433,6 +451,12 @@ class Publisher:
         if result.verified:
             tags(result, plan)
         return result
+
+
+def reason(error: Exception) -> str:
+    """브라우저 오류에서 사람이 읽을 첫 줄만 — 스크립트 추적은 뺀다."""
+    first = (str(error).strip().splitlines() or [""])[0]
+    return first.removeprefix("Page.evaluate: ").removeprefix("Error: ")
 
 
 def heading(document: Mapping[str, Any]) -> str:

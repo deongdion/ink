@@ -90,9 +90,9 @@ def prepare(call: Call, id: str, document: dict[str, Any], warnings: list[str]) 
 
 
 __all__ = [
-    "fetchblogid",
-    "fetchcategories",
-    "fetchoglink",
-    "fetchstaticmap",
-    "prepareforpublish",
+    "blog",
+    "fetch",
+    "card",
+    "static",
+    "prepare",
 ]

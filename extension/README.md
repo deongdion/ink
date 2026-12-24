@@ -1,4 +1,4 @@
-# Bloub Ink — 네이버 세션 전달 (브라우저 확장, MV3 v0.5.0)
+# Bloub Ink — 네이버 세션 전달 (브라우저 확장, MV3 v0.5.1)
 
 브라우저에 로그인된 네이버 블로그 세션에서 **`NID_AUT`·`NID_SES` 두 쿠키만** 읽어,
 **`https://ink.bloub.app` 하나로 고정된** ink 수신기(Cloudflare Worker + D1)에 보냅니다.
@@ -79,7 +79,7 @@ Pretendard, 다크/라이트(`prefers-color-scheme`). 모든 화면이 팝업 �
 
 ## 파일
 
-- `manifest.json` — MV3 v0.5.0, 최소 권한(`cookies`, `storage`, `alarms`), `https://ink.bloub.app/*` · `https://*.naver.com/*`
+- `manifest.json` — MV3 v0.5.1, 최소 권한(`cookies`, `storage`, `alarms`), `https://ink.bloub.app/*` · `https://*.naver.com/*`
 - `background.js` — 서비스 워커: 연결(`POST /start`), 네이버 아이디 자동 감지, 새 코드(`POST /code`), 자동 전달(`PUT /session`),
   폴링(`GET /poll` → `want:true` 면 즉시 전달), 연결 해제(`POST /stop`), 쿠키 변경 감지(2.5초 디바운스) + 브라우저 시작 시 전달
 - `popup.html/.js/.css` — 온보딩(로그인 → 연결 → 코드 → 완료)과 상태 화면

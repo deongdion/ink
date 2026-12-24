@@ -2,7 +2,7 @@
 
 발행 코드는 에이전트(해외 데이터센터)에서 돌지만, 네이버가 보는 접속 IP와 브라우저는
 지원 님 집 PC의 것이어야 한다. 이 실행기는 그 PC 안에서 돌며
-:class:`components.publish.NaverBlogPublisher` 에 **이미 열린 크롬 페이지**를 넘겨
+:class:`components.publish.Publisher` 에 **이미 열린 크롬 페이지**를 넘겨
 편집기 조립·발행을 맡는다.
 
 세션은 PC의 세션 파일(그 PC 에서 ``session.save(session.fetch(token=...))`` 로 만든 ``state.json``)에서
@@ -184,7 +184,7 @@ def login(job: Mapping[str, Any], page: Any, result: dict[str, Any]) -> dict[str
     result.update({"ok": signed, "stage": "login", "signed": signed, "url": page.url})
     if not signed:
         result["code"] = EXPIRED
-        result["error"] = "제한 시간 안에 로그인이 끝나지 않았습니다 — PC 앞에서 다시 시도하거나 그 PC 에서 session.save(session.fetch(token=토큰)) 를 실행하세요(README 2장)"
+        result["error"] = "제한 시간 안에 로그인이 끝나지 않았습니다 — PC 앞에서 다시 시도하거나 그 PC 에서 session.connect() 를 실행하세요(AGENTS.md)"
     return result
 
 
@@ -257,7 +257,7 @@ def run(job: Mapping[str, Any]) -> dict[str, Any]:
                 {
                     "stage": "session",
                     "code": MISSING,
-                    "error": "세션 파일이 없습니다 — 그 PC 에서 session.save(session.fetch(token=토큰)) 를 실행하세요(README 2장)",
+                    "error": "세션 파일이 없습니다 — 그 PC 에서 session.connect() 를 실행하세요(AGENTS.md)",
                 }
             )
             return result
@@ -285,7 +285,7 @@ def run(job: Mapping[str, Any]) -> dict[str, Any]:
             result["stage"] = "login"
             result["code"] = EXPIRED
             result["error"] = (
-                "PC 크롬에 네이버 로그인이 없습니다 — PC 크롬에서 로그인하거나 그 PC 에서 session.save(session.fetch(token=토큰)) 를 실행하세요(README 2장)"
+                "PC 크롬에 네이버 로그인이 없습니다 — PC 크롬에서 로그인하거나 그 PC 에서 session.connect() 를 실행하세요(AGENTS.md)"
             )
             return result
         if mode == "check":

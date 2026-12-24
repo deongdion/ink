@@ -21,6 +21,7 @@ from __future__ import annotations
 import base64
 import json
 import mimetypes
+import re
 import urllib.request
 from importlib import resources
 from pathlib import Path
@@ -74,8 +75,7 @@ def place(components: list[dict[str, Any]], title: str = "", font: str = publish
                    options: Mapping[str, Any] | None = None) -> str:
     """문서 전체를 사람처럼 나눠 얹는다(클릭·키 입력·스크롤·머무름 포함).
 
-    ``options``: ``startDelayMin``·``startDelayMax``·``stepMin``·``stepMax``·
-    ``chunks``·``dwellMs``·``typeChars`` (생략하면 브릿지 기본값).
+    ``options``: ``soon``·``late``·``quick``·``slow``·``chunks``·``dwell``·``keys`` (생략하면 브릿지 기본값).
     """
     if options:
         return f"window.pen.fill({js(components)}, {js(title)}, {js(font)}, {js(dict(options))})"
@@ -134,7 +134,7 @@ def link() -> str:
     return """async (args) => {
       const mk = () => 'SE-' + crypto.randomUUID();
       const tr = await fetch('https://blog.naver.com/RabbitTokenGenerate.naver?target_appcode=blogpc001&user_id='
-        + encodeURIComponent(args.blogId) + '&t=' + Date.now(),
+        + encodeURIComponent(args.blog) + '&t=' + Date.now(),
         {credentials: 'include', headers: {accept: 'application/json', 'se-app-id': mk()}});
       const tt = await tr.text(); const ti = tt.indexOf('{');
       const token = ti >= 0 ? (JSON.parse(tt.slice(ti)).token || '') : '';
@@ -151,7 +151,7 @@ def static() -> str:
     return """async (args) => {
       const mk = () => 'SE-' + crypto.randomUUID();
       const tr = await fetch('https://blog.naver.com/RabbitTokenGenerate.naver?target_appcode=blogpc001&user_id='
-        + encodeURIComponent(args.blogId) + '&t=' + Date.now(),
+        + encodeURIComponent(args.blog) + '&t=' + Date.now(),
         {credentials: 'include', headers: {accept: 'application/json', 'se-app-id': mk()}});
       const tt = await tr.text(); const ti = tt.indexOf('{');
       const token = ti >= 0 ? (JSON.parse(tt.slice(ti)).token || '') : '';
@@ -189,7 +189,18 @@ def prep(item: Mapping[str, Any]) -> dict[str, Any]:
         out["name"] = out["name"] or name
     else:
         raise ValueError(f"사진 항목에 base64·path·url 중 하나가 필요합니다: {item!r}")
+    out["name"] = named(out["name"], out["mime"])
     return out
+
+
+SUFFIX = {"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp", "image/bmp": ".bmp"}
+
+
+def named(name: str, mime: str) -> str:
+    """네이버는 확장자로 형식을 가린다 — 사진 확장자가 없는 이름에는 붙여 준다."""
+    if re.search(r"\.(jpe?g|gif|png|bmp|hei[cf]|webp)$", name, re.I):
+        return name
+    return (name or "image") + SUFFIX.get(mime, ".png")
 
 
 # ---------------------------------------------------------------------------
@@ -418,7 +429,7 @@ def guide(scripts: Mapping[str, Any], wrote: bool, planned: bool) -> str:
             "4. 사진 업로드 기록으로 발행 폼을 먼저 만든다",
             "```python",
             "from components import Blog",
-            "payload = Blog(blogid='myblog').payload(document, uploads=uploads)",
+            "payload = Blog(id='myblog').payload(document, uploads=uploads)",
             "```",
         ]
     if planned:

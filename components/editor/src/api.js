@@ -10,7 +10,7 @@
     fill: fill,
     stage: stage,
     mint: mint,
-    opened: opened,
+    opened: status,
     snapshot: snapshot,
     step: handle,
     dialog: dialog,

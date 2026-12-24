@@ -112,4 +112,9 @@ def upload(
     return uploads, failed
 
 
-__all__ = ["collectimageitems", "documentimagesources", "uploadimages"]
+__all__ = [
+    "item",
+    "refs",
+    "collect",
+    "upload",
+]

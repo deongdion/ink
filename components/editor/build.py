@@ -68,7 +68,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         print(f"bridge.js ok (version {VERSION})")
         return 0
-    OUT.write_text(source, encoding="utf-8")
+    OUT.write_text(source, encoding="utf-8", newline="\n")
     print(f"wrote {OUT.name} (version {VERSION}, {len(source)} bytes)")
     return 0
 

@@ -4,24 +4,7 @@
 그대로 두고 내용만 바꾼다.** 그래야 편집기에서 열었을 때 블럭 하나하나가 그대로
 잡히고, 블럭을 지우거나 옮길 수 있다.
 
-콘텐츠 사전(JSON/YAML)::
-
-    title: "글 제목"
-    texts: ["첫 칸 본문", "둘째 칸 본문"]      # text / text(head) / text(section) 순서대로
-    quotes: [{text: "인용", style: "defaultcenter"}]
-    tables: [[["항목", "값"], ["무게", "1kg"]]]
-    links: [{url: "https://..."}]               # 링크 카드
-    inlineLinks: [{text: "예약하기", url: "https://...", at: "tail"}]
-    hashtags: ["여행", "준비물"]
-    images: [[{url: "...", width: 1200, height: 800}]]   # 사진 칸 순서대로 후보들
-    hiddenImages: [{src: "https://blogfiles.pstatic.net/...?type=w1", width: 800, height: 600}]
-    dummyImages: ["/사진/경로.jpg"]
-    places: {"12345": {placeId: "12345", name: "…", address: "…", latlng: {...}}}
-    mapPlaces: [{placeId: "12345", ...}]
-    hashtagsAnywhere: false
-    textStyle: {fontSize: fs16}                 # 테마보다 우선하는 문서별 값
-    hook: "썸네일 문구"                          # 대표 이미지에 얹을 문구
-    cover: 0                                     # 문구를 얹을 사진 칸(0부터)
+콘텐츠 사전에 넣을 수 있는 열쇠와 모양은 ``components.guide("content")`` 가 답한다.
 
 문자열 안의 마크다운 표(``| a | b |``)는 자동으로 떼어 그 칸 바로 뒤에 표 블럭으로
 넣는다. ``**굵게**`` 같은 효과는 조각 목록으로 넘길 때만 산다
@@ -514,7 +497,7 @@ def fixed(state: State, component: dict[str, Any], slot: str) -> list[dict[str, 
     slug = component.get("id", "")
     queue = state.fixed[slot]
     if not queue:
-        state.unfilled.append({"id": slug, "slot": str(slot), "reason": f"{slot} 사진이 없어 뺐습니다"})
+        state.unfilled.append({"id": slug, "slot": str(slot), "reason": f"{slot} 사진이 모자라 뺐습니다" + (f" (한 칸에 {blocks.PIECES}장)" if slot == "dummy" else "")})
         return []
     item = queue.pop(0)
     made = {**component, "src": str(item.get("src") or "")}
@@ -669,7 +652,7 @@ def fill(
     """템플릿 + 콘텐츠 → 완성 문서.
 
     ``theme`` 을 주면 채우기 전에 템플릿 ``textStyle`` 로 들어가고, 채운 뒤
-    색·표·정렬을 입힌다. ``applytheme=False`` 면 문서 모델만 만든다(테스트·수동 편집용).
+    색·표·정렬을 입힌다. ``styled=False`` 면 문서 모델만 만든다(테스트·수동 편집용).
     """
     palette = theme if isinstance(theme, Theme) else Theme.load(theme)
     layout = blank(
@@ -690,6 +673,12 @@ def fill(
     if styled:
         document = palette.apply(document)
     warnings = [f"{item['slot']} 블럭: {item['reason']}" for item in unfilled]
+    if not layout.groups:  # 등록한 블럭은 제 열쇠를 자유롭게 읽는다
+        from ..guide import CONTENT
+
+        strange = [str(key) for key in content if key not in CONTENT]
+        if strange:
+            warnings.append(f"모르는 콘텐츠 열쇠라 쓰지 않았습니다: {', '.join(strange)} — guide('content') 참고")
     return Result(
         document=document,
         index=layout.index,

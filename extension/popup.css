@@ -80,13 +80,14 @@ button[data-pressed] {
 :focus-visible { outline: 2px solid var(--busy); outline-offset: 2px; }
 ::selection { background: rgb(120 170 255 / 35%); }
 
-/* The avatar with its name plate, which says how things are. */
+/* The avatar with its name plate. How things are goes under it, only when there is something to say. */
 .identity { display: grid; justify-items: center; user-select: none; }
 .identity agent-avatar { display: block; width: 88px; height: 88px; cursor: grab; }
 .identity img { width: 100%; height: 100%; object-fit: cover; }
 .plate { position: relative; margin-top: -9px; padding: 5px 14px; border-radius: 17px; background: var(--float); box-shadow: var(--rim); font-size: 15px; font-weight: 500; line-height: 19px; }
-/* Only white and grey: grey as long as nothing has been passed on. */
-.plate[data-settled="false"] { color: var(--inkfaint); }
+.plate { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Only white and grey. */
+.state { margin-top: 8px; color: var(--inkfaint); font-size: 13.5px; line-height: 18px; }
 .round { position: absolute; top: 12px; right: 12px; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--float); box-shadow: var(--rim); }
 .round:hover { background: var(--bubble); }
 

@@ -1,6 +1,6 @@
 """components — 네이버 블로그 스마트에디터 ONE 블럭 도구 (순수 Python 라이브러리).
 
-    from components import Blog, fill, render, sanitize, templates, blocks, themes, session
+    from components import Blog, guide, fill, render, sanitize, templates, blocks, themes, session
 
     theme = themes.Theme.default()          # themes.load("classic") / theme.yaml
     result = fill("review", {"title": "제목", "texts": ["본문"]}, theme=theme)
@@ -9,7 +9,7 @@
 
 세션 파일 기본 위치: Windows ``%LOCALAPPDATA%\\ink\\state.json``,
 그 밖 ``~/.config/ink/state.json``. 확장은 세션을 ink.bloub.app 으로
-보내므로, 이 파일은 ``session.save(session.fetch(token=토큰))`` 으로 만든다(README 2장).
+보내므로, 이 파일은 ``session.connect("6자리 코드")`` 로 만든다(AGENTS.md).
 """
 
 from __future__ import annotations
@@ -19,6 +19,7 @@ from .content import blocks, templates
 from .content import theme as themes
 from .images import sanitize
 from .blog import Blog
+from .guide import guide
 from .categories import Category, fetch
 from .content.blocks import (
     SUFFIXES,
@@ -83,7 +84,7 @@ from .publish import (
 )
 from .session import Store, verify
 
-__version__ = "0.3.0"
+__version__ = "0.5.0"
 
 __all__ = [
     "SUFFIXES",
@@ -143,6 +144,7 @@ __all__ = [
     "dialog",
     "fetch",
     "fill",
+    "guide",
     "names",
     "load",
     "when",

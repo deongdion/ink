@@ -3,8 +3,7 @@
 네이버 블로그 **스마트에디터 ONE** 글쓰기·발행을 위한 **순수 Python 라이브러리**(`components`) +
 **브라우저 확장**(`extension/`, MV3) + **세션 수신기**(`https://ink.bloub.app`, Cloudflare Worker + D1).
 
-이 문서 하나가 **에이전트용 실행 설명서**다. 저장소 URL 을 받은 AI 에이전트가 이 파일만 읽고
-설치 → 세션 페어링 → 글 구성 → 미리보기 → 초안 → (사용자 확인) → 발행 → 확인까지 수행할 수 있게 썼다.
+**AI 에이전트는 [AGENTS.md](AGENTS.md) 부터 읽는다.** 그 한 장이면 시작할 수 있고, 이 문서는 필요할 때 찾아보는 참고서다.
 CLI 는 없다 — 전부 `import` 와 HTTP 로 쓴다.
 
 ```python
@@ -14,7 +13,7 @@ from components import Blog, fill, render, sanitize, templates, blocks, themes, 
 ## 0. 먼저 지킬 선
 
 1. **발행·예약은 되돌리기 어렵다.** 사용자 계정으로 나가는 일이므로 **사용자 확인 없이 발행하지 않는다.**
-   처음 쓰는 계정·글은 `dry=True` → `mode="editor"` → `mode="draft"` → (사용자 확인) → `mode="publish"` 순서.
+   이미 맡긴 일은 다시 묻지 않는다. `dry`·`editor`·`draft` 는 필요한 것만 골라 쓰면 된다.
 2. 이 도구는 **본인 블로그의 본인 글**만 다룬다.
 3. **세션 파일·쿠키(`NID_AUT`·`NID_SES`)·토큰(`session.claim` 토큰, 관리자 `ADMIN`) 값을
    보고·로그·커밋에 남기지 않는다.** 메타(이름·만료)만 읽는다.
@@ -48,24 +47,22 @@ python -m pytest -q                # 테스트 — 네트워크·브라우저 �
 | --- | --- | --- |
 | ① 설치 | 사용자 | <https://ink.bloub.app/download> → `ink.zip` → 압축 해제 → `chrome://extensions`(웨일 `whale://extensions`) → **개발자 모드** → **압축해제된 확장 프로그램 로드** → `manifest.json` 이 있는 폴더 선택 |
 | ② 연결 | 사용자 | **Bloub Ink** 팝업이 시키는 대로 — 네이버 로그인 → **연결하기** → **6자리 코드**(5분·1회용)를 에이전트에게 전달 |
-| ③ 클레임 | 에이전트 | 코드를 받자마자 `session.claim(code)` → 토큰을 비밀 저장소에 보관. 다음부터는 이 토큰만 쓴다(코드를 다시 묻지 않는다) |
+| ③ 클레임 | 에이전트 | 코드를 받자마자 `session.connect("코드")`. 다음부터는 `session.connect()` 만 부른다(코드를 다시 묻지 않는다) |
 
 ```python
 from components import Blog, session
 
-# 처음 한 번 — 사용자가 준 코드를 토큰으로 바꾼다. 토큰 원문은 지금 한 번만 온다. 로그·커밋에 남기지 않는다.
-token = session.claim("482913")["token"]
-
-# 작업할 때마다 — 어느 블로그이고 얼마나 새것인지 보고, 기본 세션 파일에 저장한다.
-info = session.peek(token=token, refresh=True)
-# → {"source": "live" | "cache", "blog", "nick", "valid", "expires", "updated"}  쿠키 값 없음
-session.save(session.fetch(token=token))
-Blog().me()                          # 방금 저장한 파일을 읽는다. id 가 의도한 블로그인지 여기서 확인한다
+session.connect("482913")   # 처음 한 번 — 코드를 토큰으로 바꿔 보관하고, 최신 세션을 저장하고, 로그인을 확인한다
+session.connect()           # 다음부터 — 보관한 토큰으로 최신 세션을 다시 받는다
+# → {"id": "myblog", "nick": "...", "source": "live" | "cache", "updated", "expires", "path"}  쿠키·토큰 값 없음
+Blog().me()
 ```
 
-- **`session.save()` 를 써야 `Blog()` 가 읽는다.** `session.Store("state.json").save(...)` 는 현재 폴더에 따로 저장하므로
-  그때는 `Blog(session="state.json")` 으로 같은 경로를 넘긴다.
-- **`Blog(pc=True)` 는 집 PC 의 세션 파일을 읽는다.** 확장은 PC 에 파일을 만들지 않으니, `session.save(session.fetch(token=token))` 를
+토큰은 세션 파일 옆 `state.token` 에 소유자만 읽게 둔다. 다른 곳에 보관하려면 낱개 함수를 쓴다:
+`token = session.claim(code)["token"]` → `session.peek(token=token)` → `session.save(session.fetch(token=token))`.
+
+- `session.save()` 를 써야 `Blog()` 가 읽는다. 다른 경로에 저장했으면 `Blog(session="경로")` 로 같은 경로를 넘긴다.
+- **`Blog(pc=True)` 는 집 PC 의 세션 파일을 읽는다.** 확장은 PC 에 파일을 만들지 않으니, `session.connect()` 를
   그 PC 에서 실행해 둔다. 에이전트 쪽에 저장한 파일은 쓰이지 않는다.
 - `fetch()` 는 쿠키만 돌려준다. `source`·`blog`·`updated` 는 `peek()` 으로 본다.
 - `source: "cache"` 는 오류가 아니다. 브라우저가 꺼져 있거나 약 8초 안에 답이 없어서 마지막 저장본을 준 것이다.
@@ -90,7 +87,7 @@ session.clear()             # 세션 파일 + id 캐시 삭제
 
 기본 세션 파일: Windows `%LOCALAPPDATA%\ink\state.json`, 그 밖 `~/.config/ink/state.json`.
 `NB_SESSION_FILE` 또는 `session=` 인자로 바꾼다. 세션이 없거나(`missing`) 만료됐으면(`expired`): 사용자가 브라우저에서
-다시 로그인 → `session.save(session.fetch(token=token))` 로 다시 받기 → `blog.me()` 확인.
+다시 로그인 → `session.connect()` 로 다시 받기 → `blog.me()` 확인.
 
 ---
 
@@ -118,14 +115,14 @@ from components import Blog, themes
 
 blog = Blog()               # 기본 세션 파일 · id 는 세션에서 자동 감지
 blog.me()                   # {"signed": True, "id": "myblog", "nick": "...", ...}
-blog.categories()           # [{"no": "27", "name": "여행", "path": "여행", "postCount": 12}, ...]
+blog.categories()           # [{"no": "27", "name": "여행", "path": "여행", "posts": 12}, ...]
 
 theme = themes.load("theme.yaml")   # themes.Theme.default() · "classic" · YAML/JSON 경로
 ```
 
 `id` 우선순위: 명시 `Blog(id="myblog")` > 세션에 묶인 캐시(`state.meta.json` — `id`·`nick`·단방향 지문만,
 쿠키 값 없음) > 라이브 확인(`BlogUserInfo.naver`). 세션이 바뀌면 캐시는 자동 무효.
-테마 키(`fontfamily`·`bodysize`·`textcolor`·`highlightbg`·`tableheaderbg`·`quotelayout`·`linelayout` 등)는
+테마 키(`font`·`body`·`ink`·`tint`·`bar`·`quote`·`line` 등, 전부는 `guide("theme")`)는
 사용자 블로그의 기존 글 톤에 맞춘다. 문서 하나만 바꾸려면 `theme.patch(body="fs16")`.
 
 ### 3.3 콘텐츠 사전
@@ -144,7 +141,7 @@ content = {
     "links": [{"url": "https://..."}],                 # 링크 카드
     "anchors": [{"text": "예약하기", "url": "https://...", "at": "tail"}],
     "images": [[{"url": "./p1.jpg"}], [{"url": "./p2.jpg"}]],
-    "hook": "난바 환전, 여기만 알면 끝",     # 대표 사진 위 문구
+    "hook": "난바 환전, 여기만 알면 끝",     # 대표 사진 위 문구 — 미리보기에만 그려진다. 발행하려면 사진에 직접 넣는다
     "cover": 0,
     "hashtags": ["난바환전", "오사카여행"],
 }
@@ -308,10 +305,11 @@ Blog(
 session.save(src, session=None)            # 쿠키 문자열·목록·state 사전 → state.json (NID_AUT·NID_SES만)
 session.status(session=None, *, check=False, fetcher=None, timeout=15.0)
 session.check(session=None, *, state=None, fetcher=None, timeout=15.0, strict=False)
+session.connect(code=None, session=None, *, refresh=True)   # 한 번에: 코드·토큰 → 최신 세션 저장 → 로그인 확인
 session.claim(code, url="https://ink.bloub.app", *, device="agent", timeout=15.0)  # 6자리 코드 → 토큰
 session.peek(url="https://ink.bloub.app", token=None, blog=None, *, refresh=False, timeout=20.0)   # 메타만 (쿠키 없음)
 session.fetch(url="https://ink.bloub.app", token=None, blog=None, *, refresh=False, timeout=20.0)  # 쿠키만 → session.save() 에 넘긴다
-session.clear(session=None)                # 세션 파일 + id 캐시 삭제
+session.clear(session=None)                # 세션 파일 + id 캐시 + 보관한 토큰 삭제
 # session.pair()·session.serve() 는 옛 loopback 수신기다. 지금 확장은 쓰지 않으니 부르지 않는다.
 ```
 
@@ -326,7 +324,7 @@ session.clear(session=None)                # 세션 파일 + id 캐시 삭제
 
 | `code` | 원인 / 대처 |
 | --- | --- |
-| `missing` / `expired` | 세션 없음/만료 — `session.save(session.fetch(token=token))` 로 다시 받는다. 그래도 `expired` 면 사용자에게 네이버 재로그인을 부탁한다 |
+| `missing` / `expired` | 세션 없음/만료 — `session.connect()` 로 다시 받는다. 그래도 `expired` 면 사용자에게 네이버 재로그인을 부탁한다 |
 | `unset` | `Blog(id="myblog")` 로 직접 주거나 세션을 다시 받아 저장 |
 | `uninstalled` | `pip install -e ".[publish]"` · `playwright install chromium` |
 | `category` | `blog.categories()` 의 `path` 와 철자 비교, 또는 `number=` |

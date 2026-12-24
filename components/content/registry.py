@@ -4,9 +4,9 @@
 
 1. **Python 데코레이터** — 자유도가 높다. 원하는 블럭을 몇 개든 돌려준다::
 
-       from components import BlockRegistry
+       from components import Registry
 
-       registry = BlockRegistry.builtin()
+       registry = Registry.builtin()
 
        @registry.register("cta", description="가운데 문구 + 링크 카드")
        def cta(ctx):
@@ -107,7 +107,7 @@ class Registry:
 
     # -- 만들기 ------------------------------------------------------------
     @classmethod
-    def builtin(cls) -> "BlockRegistry":
+    def builtin(cls) -> "Registry":
         """기본 블럭 + 내장 프리셋(cta·callout·noticebox)."""
         registry = cls()
         registry.install()

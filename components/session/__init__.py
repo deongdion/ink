@@ -24,6 +24,7 @@ from typing import Any, Callable, Iterable, Mapping
 from ..errors import EXPIRED, MISSING
 from . import meta as meta
 from .check import ENDPOINT, verify, ensure
+from .link import connect
 from .remote import BASE, claim, fetch, peek
 from .store import (
     COOKIES,
@@ -75,8 +76,12 @@ def save(source: Any, session: str | Path | None = None) -> Path:
 
 
 def clear(session: str | Path | None = None) -> bool:
-    """Delete the saved session file and its blogid cache. True if a file was removed."""
-    return Store(session).clear()
+    """Delete the saved session file, its blog id cache and the kept token. True if a file was removed."""
+    from .link import where
+
+    store = Store(session)
+    where(store).unlink(missing_ok=True)
+    return store.clear()
 
 
 def status(
@@ -106,7 +111,7 @@ def status(
         return payload
     if not payload["found"]:
         raise Error(
-            "세션 파일이 없습니다 — session.save(session.fetch(token=토큰)) 로 받아 저장하세요. 토큰은 확장의 6자리 코드를 session.claim(code) 에 넣어 받습니다(README 2장)",
+            "세션 파일이 없습니다 — session.connect() 를 부르세요. 처음이면 사용자에게 Bloub Ink 팝업의 6자리 코드를 받아 session.connect('코드') 로 부릅니다",
             code=MISSING,
             details={"path": str(store.path)},
         )
@@ -194,6 +199,7 @@ __all__ = [
     "Store",
     "check",
     "claim",
+    "connect",
     "clear",
     "ensure",
     "fetch",

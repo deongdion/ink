@@ -280,6 +280,24 @@
     };
   }
 
+  /** 한 장을 붙여넣고 결과를 기다린다 → {image} | {error} */
+  async function send(item, name, timeout, before) {
+    dismiss();
+    var shot = paste(item.base64, item.mime || 'image/png', name);
+    if (shot && shot.error) return { error: shot.error };
+    var started = Date.now();
+    while (Date.now() - started < timeout) {
+      await sleep(300);
+      var popup = dismiss();
+      if (popup && popup.failed) return { error: popup.text || '업로드 거부' };
+      var ready = models().filter(function (img) {
+        return !before[img.id] && /^https?:\/\/[^/]*pstatic\.net\//.test(img.src || '');
+      })[0];
+      if (ready) return { image: ready };
+    }
+    return { error: '업로드가 끝나지 않았어요' };
+  }
+
   /**
    * 사진 여러 장을 붙여넣고, 네이버가 올려 준 주소(pstatic)가 될 때까지 기다린다.
    * items: [{key, base64, mime, name}]  → uploads 기록 배열
@@ -290,34 +308,19 @@
     var out = [];
     for (var i = 0; i < items.length; i += 1) {
       var item = items[i];
+      var name = item.name || ('image-' + i + '.png');
       var before = {};
       models().forEach(function (img) { before[img.id] = true; });
-      dismiss();
-      var shot = paste(item.base64, item.mime || 'image/png', item.name || ('image-' + i + '.png'));
-      if (shot && shot.error) {
-        out.push({ src: item.key || '', error: shot.error });
-        continue;
+      // 네이버가 업로드 열쇠를 가끔 한두 번 거절하거나 답하지 않는다. 늦게 온 앞의 것도 받아 준다.
+      // 여기서 겹쳐 올라간 사진은 place() 가 문서를 통째로 갈아 끼우니 글에 남지 않는다.
+      var got = null;
+      // 한 번 거절되면 바로 다음 것은 요청도 나가지 않고 실패해서, 두 번 거절을 넘기려면 다섯 번이 든다.
+      var until = Date.now() + timeout;
+      for (var a = 0; a < 5 && !(got && got.image) && Date.now() < until; a += 1) {
+        if (a) await sleep(opts.pause || 1500);
+        got = await send(item, name, timeout / 3, before);
       }
-      var started = Date.now();
-      var found = null;
-      var saw = false;
-      while (Date.now() - started < timeout) {
-        await sleep(300);
-        var popup = dismiss();
-        if (popup && popup.failed) {
-          out.push({ src: item.key || '', error: popup.text || '업로드 거부' });
-          found = null;
-          break;
-        }
-        var fresh = models().filter(function (img) { return !before[img.id]; });
-        if (!saw && fresh.length) saw = true;
-        var ready = fresh.filter(function (img) { return /^https?:\/\/[^/]*pstatic\.net\//.test(img.src || ''); })[0];
-        if (ready) { found = ready; break; }
-      }
-      if (found) out.push(record(found, item.key));
-      else if (!out.length || !out[out.length - 1].error) {
-        out.push({ src: item.key || '', error: '업로드가 끝나지 않았어요' });
-      }
+      out.push(got.image ? record(got.image, item.key) : { src: item.key || '', error: got.error });
     }
     return out;
   }
@@ -633,8 +636,7 @@
       }
       if (found.length) break;
     }
-    var shown = found.filter(shown);
-    return shown[0] || found[0] || null;
+    return found.filter(shown)[0] || found[0] || null;
   }
 
   function box(input) {
@@ -642,9 +644,9 @@
   }
 
   function chips() {
-    var box = box(entry());
+    var area = box(entry());
     var out = [];
-    [].slice.call(box.querySelectorAll(SELECTORS.chip)).forEach(function (el) {
+    [].slice.call(area.querySelectorAll(SELECTORS.chip)).forEach(function (el) {
       if (out.indexOf(el) < 0) out.push(el);
     });
     return out;
@@ -691,7 +693,7 @@
       .filter(function (box) { return shown(box) && box.querySelector("td, [role='gridcell']"); })[0];
   }
 
-  function tally(calendar) {
+  function monthof(calendar) {
     var head = calendar.querySelector(SELECTORS.head) || calendar;
     var m = norm(head.textContent).match(/(\d{4})\D{1,4}(\d{1,2})/);
     return m ? Number(m[1]) * 12 + Number(m[2]) : null;
@@ -719,7 +721,11 @@
     return { done: shown(doc.querySelector(SELECTORS.menu)) };
   }
 
+  // 방금 고른 카테고리 이름. 고르면 목록이 화면에서 사라져서 여기에 적어 둔다.
+  var choice = '';
+
   function choose(plan, arg) {
+    choice = '';
     var menu = doc.querySelector(SELECTORS.menu);
     if (!menu) return { error: '카테고리 목록이 닫혔어요 — 발행하지 않았어요' };
     var attrs = function (li) {
@@ -767,7 +773,7 @@
     var how = codes.length === 1 ? 'no' : exact.length === 1 ? 'exact' : 'loose';
     var hits = how === 'no' ? codes : how === 'exact' ? exact : fuzzy;
     if (hits.length !== 1) {
-      var label = (plan.parent ? plan.parent + ' › ' : '') + plan.category;
+      var label = (plan.parent ? plan.parent + ' › ' : '') + (plan.category || '번호 ' + no);
       var show = function (row) {
         return (row.parent ? row.parent + ' > ' : '') + row.name
           + '[' + row.attrs.filter(function (a) { return /^(value|data-value|data-category|id)=/.test(a); })
@@ -781,7 +787,7 @@
           : '카테고리 "' + label + '" 가 ' + hits.length + '개라 어느 것인지 모르겠어요 — 발행하지 않았어요 (' + hits.map(show).join(' | ') + ')'
       };
     }
-    if (how === 'no' && hits[0].key !== loose(plan.category) && hits[0].key.indexOf(loose(plan.category)) < 0) {
+    if (how === 'no' && plan.category && hits[0].key !== loose(plan.category) && hits[0].key.indexOf(loose(plan.category)) < 0) {
       return {
         rows: rows.map(function (row) { return row.name; }),
         error: '카테고리 번호 ' + no + ' 는 "' + hits[0].name + '" 인데 고른 이름은 "' + plan.category + '" 예요 — 발행하지 않았어요'
@@ -789,17 +795,19 @@
     }
     var pick = hits[0].li;
     pick.setAttribute('pick', '1');
+    choice = hits[0].name;
     (pick.querySelector('label') || pick).click();
     return { ok: true, picked: how };
   }
 
   function chosen(plan, arg) {
-    var radio = doc.querySelector('[pick] input');
-    var shown = norm(category() && category().textContent);
-    var done = Boolean(radio && radio.checked) || shown === plan.category
-      || shown.slice(-plan.category.length - 1) === ' ' + plan.category
-      || loose(shown).slice(-loose(plan.category).length) === loose(plan.category);
-    return { done: done, shown: shown };
+    var picked = doc.querySelector('[pick]');
+    var radio = picked && picked.querySelector('input');
+    var name = choice || plan.category;
+    var label = norm(category() && category().textContent);
+    var done = Boolean(radio && radio.checked)
+      || (Boolean(name) && loose(label).slice(-loose(name).length) === loose(name));
+    return { done: done, shown: label };
   }
 
   function ready(plan, arg) {
@@ -828,12 +836,6 @@
     return { done: false, clicked: norm(cand.textContent) };
   }
 
-  function tally(plan, arg) {
-    var field = entry();
-    return { done: chips().length === 0, chips: chips().length,
-             value: field ? field.value : null };
-  }
-
   // 지금 달린 칩 전부 — 계획에 없는 칩(초안·이전 설정에서 따른 것)을 가려낸다.
   function peek(plan, arg) {
     var wanted = (plan.tags || []).map(function (t) {
@@ -850,16 +852,20 @@
     };
   }
 
-  // 초안·이전 설정에서 따라온 칩은 이 글의 태그가 아니다 — 계획한 태그만 남기려고 하나씩 지운다.
-  // 지우는 방법은 Backspace(2026-12-10 실측). DOM 반영이 비동기라 한 번에 하나씩 부른다.
+  // 계획에 없는 칩(초안에서 따라온 것, 네이버가 넣은 "첫글" 같은 것)을 하나 지운다.
+  // 칩은 눌러 고른 다음 Backspace 로만 지워진다(2026-12-25 실측). DOM 반영이 비동기라 한 번에 한 동작씩.
   function strip(plan, arg) {
     var input = entry();
     if (!input) return { error: '태그 입력칸이 없어요', empty: true };
-    if (!chips().length) return { done: true, chips: 0 };
-    input.focus();
-    if (norm(input.value)) write(input, '');
-    press(input, 'Backspace', 8);
-    return { ok: true, chips: chips().length };
+    var wanted = (plan.tags || []).map(loose);
+    var chip = chips().filter(function (el) { return wanted.indexOf(key(el)) < 0; })[0];
+    if (!chip) return { done: true };
+    if (chip.getAttribute('aria-pressed') === 'true') {
+      press(box(input).querySelector('input[aria-hidden="true"]') || input, 'Backspace', 8);
+    } else {
+      chip.click();
+    }
+    return { ok: true };
   }
 
   function enter(plan, arg) {
@@ -958,13 +964,13 @@
 
   function current(plan, arg) {
     var cal = panel();
-    return { done: Boolean(cal), month: cal ? tally(cal) : null };
+    return { done: Boolean(cal), month: cal ? monthof(cal) : null };
   }
 
   function month(plan, arg) {
     var cal = panel();
     if (!cal) return { error: '예약 날짜 달력이 닫혔어요' };
-    var now = tally(cal);
+    var now = monthof(cal);
     var arrow = [].slice.call(cal.querySelectorAll(SELECTORS.nav)).filter(function (el) {
       var label = el.className + ' ' + (el.getAttribute('aria-label') || '') + ' ' + (el.title || '') + ' ' + el.textContent;
       return now < arg ? TEXT.next.test(label) : TEXT.prev.test(label);
@@ -1037,7 +1043,6 @@
     'picked?': chosen,
     'check?': ready,
     'expand': expand,
-    'count?': tally,
     'peek': peek,
     'strip': strip,
     'tag': enter,
@@ -1074,7 +1079,7 @@
     }
   }
 
-  function opened() {
+  function status() {
     var c = ctx();
     var fd = c.doc;
     if (!fd) return { open: false };
@@ -1154,7 +1159,7 @@
     await act('open');
     await until('dialog?');
     steps.push('open');
-    if (plan.category) {
+    if (plan.category || plan.number) {
       await act('menu');
       await until('menu?');
       var pick = await handle('pick', plan, null);
@@ -1189,26 +1194,17 @@
       if (ready) {
         var pre = await handle('peek', plan, null);
         detail.before = pre ? pre.count : 0;
-        if (pre && pre.count && pre.missing && !pre.missing.length && !(pre.extra && pre.extra.length)) {
-          // 계획한 태그가 이미 전부 달려 있고 다른 칩도 없다 — 지울 필요 없이 그대로 둔다.
-          detail.removed = 0;
-        } else {
-          // 초안·이전 설정에서 따라온 칩은 이 글의 태그가 아니다 — 지우고 계획한 태그만 넣는다.
-          // (칩이 이미 있으면 편집기가 같은 태그를 중복으로 받지 않아 전부 '실패'로 보인다)
-          // 지우기는 1번에 1개씩, 3번 연속 줄지 않으면 그만둔다(지워지지 않는 칩이 있다).
-          var last = detail.before || 0;
-          var stall = 0;
-          for (var r = 0; r < TIMEOUT.wipes && last > 0 && stall < 3; r += 1) {
-            var dropped = await handle('strip', plan, null);
-            if (!dropped || dropped.error) break;
-            await sleep(140);
-            var now = await handle('count?', plan, null);
-            var count = now ? now.chips : 0;
-            if (count >= last) stall += 1; else stall = 0;
-            last = count;
-          }
-          detail.removed = Math.max(0, (detail.before || 0) - last);
-          if (last) detail.left = last;
+        // 계획에 없는 칩만 지운다. 칩 하나에 두 동작(고르기·지우기)이 들고, 네 번 연속 줄지 않으면 그만둔다.
+        var last = pre ? pre.extra.length : 0;
+        var stall = 0;
+        for (var r = 0; r < TIMEOUT.wipes * 2 && last > 0 && stall < 4; r += 1) {
+          var dropped = await handle('strip', plan, null);
+          if (!dropped || dropped.error) break;
+          await sleep(140);
+          var now = await handle('peek', plan, null);
+          var count = now ? now.extra.length : last;
+          if (count >= last) stall += 1; else { stall = 0; detail.removed += last - count; }
+          last = count;
         }
       } else {
         detail.missed = clean.slice();
@@ -1259,7 +1255,7 @@
       if (!dated.done) {
         var found = false;
         var month = null;
-        for (var a = 0; a < 2 && !opened; a += 1) {
+        for (var a = 0; a < 2 && !found; a += 1) {
           await handle('calendar', plan, a);
           for (var t = 0; t < TIMEOUT.turns; t += 1) {
             await sleep(TIMEOUT.pause);
@@ -1307,7 +1303,7 @@
     fill: fill,
     stage: stage,
     mint: mint,
-    opened: opened,
+    opened: status,
     snapshot: snapshot,
     step: handle,
     dialog: dialog,
