@@ -15,7 +15,7 @@ def manifest() -> dict:
 def testpermission() -> None:
     data = manifest()
     assert data["manifest_version"] == 3
-    assert data["version"] == "0.4.0"
+    assert data["version"] == "0.5.0"
     assert sorted(data["permissions"]) == ["alarms", "cookies", "storage"]
     # 수신기 주소는 https://ink.bloub.app 고정 — loopback 호스트 권한도 없다
     assert sorted(data["host_permissions"]) == [
@@ -44,7 +44,7 @@ def testfixedaddress() -> None:
         if forbidden in source:
             for line in source.splitlines():
                 if forbidden in line:
-                    assert "chrome.storage.local" in line, line
+                    assert "chrome.storage.local" in line or "chrome.alarms" in line, line
     for forbidden in ("chrome.cookies.set", "chrome.cookies.remove", "chrome.cookies.clear",
                       "navigator.webdriver", "AutomationControlled", "XMLHttpRequest",
                       "https://pc.rockp.in", "console.log"):
@@ -96,20 +96,22 @@ def testpairing() -> None:
     assert "127.0.0.1" not in html and "127.0.0.1" not in script and "127.0.0.1" not in popup
     assert html.count("<input") == 1 and 'id="token"' in html  # 입력칸은 기기 토큰 하나뿐
     assert 'receiver' not in script and 'receiver' not in popup
-    # 첫 화면 — 연결 버튼, 감지된 아이디·닉네임, 큼직한 6자리 코드, 코드 복사, 새 코드 발급
-    for ident in ('id="connect"', 'id="paircode"', 'id="copy"', 'id="renew"', 'id="who"', 'id="whoNick"'):
+    # 온보딩 — 로그인 → 연결 → 코드 → 완료를 한 화면에 하나씩, 큰 단추는 하나
+    for ident in ('id="guide"', 'id="next"', 'id="later"', 'id="paircode"', 'id="renew"', 'id="who"'):
         assert ident in html, ident
-    assert "코드 복사" in html and "새 코드 발급" in html
-    assert "6자리 코드" in html
+    for step in ("login:", "connect:", "code:", "stale:", "done:"):
+        assert step in popup, step
     assert 'class="digits"' in html
     # 수동 토큰은 접힌 details 안에만 남긴다
     assert 'id="token"' in html and "<details>" in html
     assert html.index("<details>") < html.index('id="token"')
     # 연결 → background 의 connect 메시지
-    assert 'type: "connect"' in popup
-    assert 'type: "renew"' in popup
+    assert 'ask("connect"' in popup
+    assert 'ask("renew"' in popup
     assert "navigator.clipboard.writeText" in popup
-    assert "chrome.storage.local.remove" in script
+    # 연결 해제는 서버의 세션과 에이전트 토큰까지 없앤다
+    background = (EXT / "background.js").read_text(encoding="utf-8")
+    assert 'type: "stop"' in script and 'fetch(BASE + "/stop"' in background
     assert "chrome.storage.local.set" in script
 
 

@@ -5,7 +5,7 @@ Cloudflare **무료 티어**(Worker + D1 + Static Assets) 수신기다. 외부 �
 
 - 쿠키는 `NID_AUT`·`NID_SES` 만 골라 **AES-GCM** 으로 암호화해 D1 `sessions.blob` 에 저장한다(평문 없음).
 - 기기 토큰은 **SHA-256 해시만** 저장하고 상수 시간 비교한다. `role` 로 확장(`extension`)과 에이전트(`agent`)를 나눈다.
-- **기기 토큰은 만료가 없다** — 최초 1회 연결 후 `DELETE /tokens/:id` 로 폐기하기 전까지 계속 쓴다.
+- **기기 토큰은 만료가 없다** — 확장에서 **연결 해제**(`POST /stop`)하거나 `DELETE /tokens/:id` 로 폐기하기 전까지 계속 쓴다.
 - 6자리 페어링 코드만 **5분 TTL · 1회용**이다.
 - **관리자 토큰으로 남의 세션을 읽는 경로(`GET /session?user=`)는 없다.** 세션은 그 계정의 기기 토큰으로만 읽는다.
 
@@ -18,7 +18,7 @@ Cloudflare **무료 티어**(Worker + D1 + Static Assets) 수신기다. 외부 �
 | `migrate-0.4.sql` | 0.3.0 → 0.4.0 운영 D1 마이그레이션 (`ALTER TABLE ADD COLUMN` 만, 기존 행 유지) |
 | `index.js` | Worker 라우터·인증·암호화·D1 쿼리 |
 | `pack.py` | `extension/` → `public/ink.zip` 패키저 (`--check` 검증) |
-| `public/ink.zip` | `GET /download` 가 내려주는 확장 zip (`manifest.json` 이 맨 위, v0.4.0) |
+| `public/ink.zip` | `GET /download` 가 내려주는 확장 zip (`manifest.json` 이 맨 위, v0.5.0) |
 | `test.js` | 단위 테스트 — Node 24 `node:test` + `node:sqlite` (추가 의존성 0) |
 
 ## 배포 (한 번만)
@@ -30,9 +30,9 @@ wrangler login
 # 1. D1 만들기 → database_id 를 wrangler.toml [[d1_databases]] 에 붙여 넣기
 wrangler d1 create ink
 
-# 2. 새 DB 는 스키마 적용 / 이미 0.3.0 DB 가 있으면 마이그레이션만
-wrangler d1 execute ink --remote --file=./schema.sql
-wrangler d1 execute ink --remote --file=./migrate-0.4.sql
+# 2. 둘 중 하나만 — 둘 다 돌리면 "duplicate column" 오류가 난다
+wrangler d1 execute ink --remote --file=./schema.sql          # 새 DB
+# wrangler d1 execute ink --remote --file=./migrate-0.4.sql   # 0.3 DB 에서 올릴 때만. 0.4 → 0.5 는 할 일 없음
 
 # 3. 시크릿 — 저장소·wrangler.toml 에 적지 않는다
 wrangler secret put ADMIN     # 관리자 Bearer 토큰 (충분히 긴 랜덤 문자열)
@@ -48,15 +48,15 @@ wrangler deploy               # https://ink.bloub.app
 `KEY` 는 바꾸지 않는다 — 바꾸면 이미 저장된 세션을 복호화할 수 없어 확장이 다시 전달해야 한다.
 `ADMIN` 을 잃었으면 `wrangler secret put ADMIN` 으로 새로 넣는다.
 
-## 기본 흐름 — 확장이 6자리 코드를 발급한다 (v0.4.0)
+## 기본 흐름 — 확장이 6자리 코드를 발급한다 (v0.5.0)
 
 ```
-1) 사용자:  네이버 로그인된 브라우저에서 확장 팝업의 "연결"
+1) 사용자:  네이버 로그인된 브라우저에서 확장 팝업의 "연결하기"
             확장이 NID_AUT·NID_SES 를 읽고 BlogUserInfo.naver 로 블로그 아이디·닉네임을 자동 감지
             ──▶ POST /start {cookies, blog, nick, device}   (비인증 · IP rate-limit)
             ◀── {ok, token(확장 영구), code(6자리 · 5분 · 1회용), blog, nick, ...}
             세션은 그 자리에서 D1 sessions 에 AES-GCM 암호문으로 저장된다.
-2) 사용자:  팝업에 보이는 6자리 코드를 에이전트에게 전달 (다른 에이전트를 붙일 때는 "새 코드 발급" → POST /code)
+2) 사용자:  팝업에 보이는 6자리 코드를 에이전트에게 전달 (다른 에이전트를 붙일 때는 "에이전트 연결하기" → POST /code)
 3) 에이전트: POST /pair/claim {code} ──▶ {ok, token(에이전트 영구), blog, user, nick}
             또는 Python `session.claim(code)`
 4) 확장:    쿠키가 바뀔 때/브라우저 시작 때/서버의 want 를 볼 때 ──▶ PUT /session (Bearer 확장 토큰)
@@ -64,12 +64,12 @@ wrangler deploy               # https://ink.bloub.app
             GET /session?refresh=1 → want 를 세우고 최대 약 8초 기다림
 ```
 
-### 블로그 아이디를 못 찾았을 때
+### 계정과 블로그는 다르다
 
-확장이 `BlogUserInfo.naver` 응답을 못 받거나 로그인 판정이 아니면 `blog` 없이 `POST /start` 를 보낸다.
-Worker 는 `acct-<12 hex>` 무작위 내부 id 를 계정 키로 쓰고 세션 `blog` 는 `default` 로 둔다.
-나중에 확장이 쿠키 변경/다음 전달 때 `blog·nick` 을 다시 감지해 `PUT /session` 에 실어 보내면
-그 세션과 토큰 목록의 `blog·nick` 이 갱신된다.
+- `blog` 가 네이버 블로그 아이디다. `user` 는 계정 키일 뿐이니 블로그 아이디로 쓰지 않는다.
+- 확장이 `BlogUserInfo.naver` 로 아이디를 못 찾으면 `blog` 는 `default` 로 저장된다. "모름"이라는 뜻이다.
+  다음 전달 때 다시 찾아 그 이름으로 새로 저장한다.
+- `?blog=` 없이 읽으면 가장 최근에 올라온 세션이 온다. 사용자가 네이버 계정을 바꿨으면 다른 블로그일 수 있다.
 
 ### 확장 내려받기
 
@@ -100,9 +100,10 @@ Worker 는 `acct-<12 hex>` 무작위 내부 id 를 계정 키로 쓰고 세션 `
 | `GET /health` | — | — | `{"ok":true}` |
 | `POST /start` | 없음 (IP 1분 10회) | `{schema?, cookies, blog?, nick?, device?}` | `{ok, token, code, blog, nick, user, device, created, expires, saved, valid, names, loginExpires}` — 쿠키가 유효하면 세션 즉시 저장. 확장 토큰은 `role: extension` |
 | `POST /code` | 확장 토큰 | — | `{ok, code, blog, nick, user, device, created, expires}` — 새 6자리 코드(5분·1회용). 에이전트 토큰은 403 |
-| `GET /poll` | 확장 토큰 | — | `{ok, want}` — 에이전트가 `refresh=1` 로 세운 동기화 요청이 있으면 `true`. 에이전트 토큰 403 |
+| `GET /poll` | 확장 토큰 | — | `{ok, want, claimed}` — `want`: 에이전트가 `refresh=1` 로 세운 동기화 요청이 있음. `claimed`: 마지막 6자리 코드를 에이전트가 씀. 에이전트 토큰 403 |
+| `POST /stop` | 확장 토큰 | — | `{ok}` — 연결 해제. 그 계정의 세션·코드를 지우고 확장·에이전트 토큰을 모두 폐기한다. 에이전트 토큰 403 |
 | `POST /pair/claim` | 없음 (IP 실패 10회/분) | `{code, device?}` | `{ok, id, token, user, device, role:"agent", blog, nick, created}` — 만료·사용·오류 코드 400, 실패 누적 시 429 |
-| `POST /tokens` | ADMIN | `{user, device?, role?, blog?, nick?, label?}` | `{ok, id, user, device, role, blog, nick, created, token}` — **원문 1회**, D1 엔 해시만 (하위 호환) |
+| `POST /tokens` | ADMIN | `{user, device?, role?, blog?, nick?, label?}` | `{ok, id, user, device, role, blog, nick, created, token}` — **원문 1회**, D1 엔 해시만. `role` 기본값은 `agent` — 확장의 "토큰 직접 입력"에 넣을 것은 `role:"extension"` 으로 만든다 |
 | `GET /tokens` | ADMIN | `?user=` (선택) | `{ok, tokens:[{id,user,device,role,blog,nick,created,used,revoked}]}` — 해시·원문 없음 |
 | `DELETE /tokens/:id` | ADMIN | — | `{ok, id, revoked}` — 즉시 폐기(이미 폐기면 `already:true`) |
 | `POST /pair` | ADMIN | `{user?, device?, blog?, nick?, label?}` | `{ok, code, user, device, blog, nick, created, expires}` — 6자리, 5분. `user` 는 선택(없으면 `acct-…`) |
@@ -143,8 +144,8 @@ curl -sS -X DELETE https://ink.bloub.app/tokens/<id> -H "Authorization: Bearer $
 ```
 
 Python 에서는 `session.claim(code)` 가 `POST /pair/claim` 을 부르고,
-`session.fetch("https://ink.bloub.app", token="<에이전트 토큰>", refresh=True)` 가 `GET /session?refresh=1` 을 불러
-`Store` 포맷(`{"cookies": [...], "origins": []}`)으로 돌려준다.
+`session.peek(token=...)` 이 `GET /session?meta=1`, `session.fetch(token=...)` 이 `GET /session` 을 부른다.
+`fetch` 의 결과(`{"cookies": [...], "origins": []}`)를 `session.save()` 에 넘기면 `Blog()` 가 읽는다.
 
 ## 스키마
 
@@ -174,5 +175,5 @@ node --test worker/test.js     # Node 24 (node:sqlite 메모리 DB 에 schema.sq
 python worker/pack.py --check  # public/ink.zip 이 extension/ 과 같은지
 ```
 
-`test.js` 는 암호화/복호화, 토큰 해시·폐기, `/start`·`/code`·`/poll`, 코드 TTL·1회 소진·rate-limit,
+`test.js` 는 암호화/복호화, 토큰 해시·폐기, `/start`·`/code`·`/poll`·`/stop`, 코드 TTL·1회 소진·rate-limit,
 `/session` PUT/GET/DELETE, `refresh=1` 의 `source: live` / `source: cache`, `/download` 헤더·본문을 실제 핸들러로 검증한다.

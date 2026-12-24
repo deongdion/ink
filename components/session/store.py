@@ -6,7 +6,7 @@
 
 입수 경로는 둘이다.
 
-1. 브라우저 확장 → PC loopback 수신기(:mod:`components.session.receiver`) → 저장
+1. 브라우저 확장 → ink.bloub.app → :func:`components.session.fetch` → :func:`components.session.save`
 2. Python API — :func:`components.session.save` (로컬 디버그용 ``session login``)
 
 저장·삭제할 때마다 세션 옆의 blogid 캐시(:mod:`components.session.meta`)도 지운다.

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Bloub Ink",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "로그인된 네이버 블로그 세션(NID_AUT, NID_SES)을 https://ink.bloub.app 으로만 전달합니다.",
   "permissions": ["cookies", "storage", "alarms"],
   "host_permissions": [

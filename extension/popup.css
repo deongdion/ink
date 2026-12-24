@@ -66,7 +66,7 @@ body { font: 16px/1.35 "Pretendard Variable", Pretendard, system-ui, "Apple SD G
 /* A popup is as high as what is in it, save for a rounded pixel, which is no reason for a scrollbar. */
 html:has(.popup) { scrollbar-width: none; }
 body { margin: 0; background: var(--backdrop); color: var(--ink); -webkit-font-smoothing: antialiased; word-break: keep-all; overflow-wrap: break-word; }
-h1, p { margin: 0; padding: 0; }
+h1, h2, p, ol { margin: 0; padding: 0; }
 svg { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 button { font: inherit; color: inherit; letter-spacing: inherit; background: none; border: 0; padding: 0; cursor: pointer; transition: scale var(--release), opacity var(--release), background var(--tint), color var(--tint); }
 button:disabled { cursor: default; }
@@ -92,32 +92,27 @@ button[data-pressed] {
 
 .column { display: grid; gap: 14px; animation: rise var(--page); }
 .card { border-radius: 22px; background: var(--plate); }
-.card > * + *, .stack > * + *, details > * + * { position: relative; }
-.card > * + *::before, .stack > * + *::before, details > * + *::before { content: ""; position: absolute; z-index: 1; inset: 0 18px auto; height: 1px; background: var(--fillsoft); }
+.card > * + *, details > * + * { position: relative; }
+.card > * + *::before, details > * + *::before { content: ""; position: absolute; z-index: 1; inset: 0 18px auto; height: 1px; background: var(--fillsoft); }
 .row { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 54px; padding: 9px 18px; border-radius: 22px; text-align: left; }
 .row:is(button, summary):hover { background: rgb(var(--tone) / 7%); }
 .row:is(button, summary):focus-visible { outline-offset: -2px; }
 .row[data-pressed] { opacity: 1; }
-.label { flex: 1; font-size: 15.5px; font-weight: 500; }
+.label { flex: 1 0 auto; font-size: 15.5px; font-weight: 500; }
 .label small { display: block; margin-top: 2px; color: var(--inkfaint); font-size: 13.5px; font-weight: 400; }
-.value { flex: none; color: var(--inkfaint); font-size: 15px; white-space: nowrap; }
+.value { flex: 0 1 auto; max-width: 65%; overflow: hidden; text-overflow: ellipsis; color: var(--inkfaint); font-size: 15px; white-space: nowrap; }
 .action { color: var(--busy); font-size: 15.5px; font-weight: 500; }
 .action:disabled { opacity: 0.5; }
 .note { padding: 15px 18px; color: var(--inkfaint); font-size: 14.5px; line-height: 1.5; }
-.note b { color: var(--ink); font-weight: 600; }
-/* 큼직한 6자리 코드 — 에이전트에게 그대로 읽어 주면 된다. */
-.codebox { display: grid; justify-items: center; gap: 5px; padding: 18px 18px 16px; text-align: center; }
-.codebox .label { flex: none; color: var(--inkfaint); font-size: 13.5px; font-weight: 500; }
-.digits { font-size: 40px; font-weight: 700; line-height: 1.1; letter-spacing: 0.16em; padding-left: 0.16em; font-variant-numeric: tabular-nums; }
-.digits[data-alive="false"] { color: var(--inkoff); }
-.hint { color: var(--inkfaint); font-size: 13px; }
-.action.bad, .note.bad { color: var(--bad); }
-.foot { color: var(--inkfaint); font-size: 13px; text-align: center; }
+/* The code, large enough to read out. */
+.codebox { display: grid; justify-items: center; gap: 6px; padding: 20px 18px 18px; border-radius: 22px; background: var(--plate); text-align: center; }
+.digits { padding-left: 0.16em; font-size: 40px; font-weight: 700; line-height: 1.1; letter-spacing: 0.16em; font-variant-numeric: tabular-nums; user-select: all; }
+.hint { color: var(--inkfaint); font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.action.bad, .notice[data-bad="true"] { color: var(--bad); }
 
 .row:has(input) .label { flex: none; }
 .row input { flex: 1; height: 36px; padding: 0; border: 0; outline: 0; background: none; color: var(--ink); font: inherit; font-size: 15px; letter-spacing: inherit; text-align: right; }
 .row input::placeholder { color: var(--inkoff); }
-.row .pin { font-variant-numeric: tabular-nums; }
 /* The field has no edge of its own, so its row shows where the keys go. */
 .row:has(input:focus-visible) { box-shadow: inset 0 0 0 2px var(--busy); }
 
@@ -129,6 +124,18 @@ details[open] .next { rotate: 90deg; }
 .primary { width: 100%; height: 46px; border-radius: 99px; background: var(--solid); color: var(--onsolid); font-size: 15.5px; font-weight: 600; }
 .primary:hover:enabled { background: var(--solidhover); }
 .primary:disabled { opacity: 0.5; }
+
+.quiet { justify-self: center; padding: 4px 12px; color: var(--inkfaint); font-size: 14px; }
+.quiet:hover { color: var(--ink); }
+.notice { margin-top: 14px; color: var(--inkfaint); font-size: 14px; line-height: 1.5; text-align: center; }
+
+/* One thing at a time, until all is set up. */
+.words { display: grid; gap: 8px; padding: 4px 10px 6px; text-align: center; }
+.words h2 { font-size: 20px; font-weight: 600; letter-spacing: -0.02em; }
+.words p { color: var(--inkfaint); font-size: 14.5px; line-height: 1.5; }
+.steps { display: flex; justify-content: center; gap: 6px; margin-top: 2px; list-style: none; }
+.steps li { width: 6px; height: 6px; border-radius: 99px; background: var(--inkoff); transition: width var(--popover), background var(--tint); }
+.steps li[data-now="true"] { width: 18px; background: var(--ink); }
 
 /* The browser makes the popup as wide as this. */
 .popup { width: 360px; padding: 16px 14px 18px; }

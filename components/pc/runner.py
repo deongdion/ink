@@ -5,7 +5,7 @@
 :class:`components.publish.NaverBlogPublisher` 에 **이미 열린 크롬 페이지**를 넘겨
 편집기 조립·발행을 맡는다.
 
-세션은 PC의 세션 파일(확장 → loopback 수신기가 저장한 ``state.json``)에서
+세션은 PC의 세션 파일(그 PC 에서 ``session.save(session.fetch(token=...))`` 로 만든 ``state.json``)에서
 읽어 크롬 컨텍스트에 ``add_cookies`` 로 심는다. 세션이 없거나 만료됐으면 편집기를
 열기 전에 ``MISSING``/``EXPIRED`` 로 멈춘다(자동 로그인 시도 없음).
 
@@ -184,7 +184,7 @@ def login(job: Mapping[str, Any], page: Any, result: dict[str, Any]) -> dict[str
     result.update({"ok": signed, "stage": "login", "signed": signed, "url": page.url})
     if not signed:
         result["code"] = EXPIRED
-        result["error"] = "제한 시간 안에 로그인이 끝나지 않았습니다 — PC 앞에서 다시 시도하거나 확장으로 세션을 전달해 주세요"
+        result["error"] = "제한 시간 안에 로그인이 끝나지 않았습니다 — PC 앞에서 다시 시도하거나 그 PC 에서 session.save(session.fetch(token=토큰)) 를 실행하세요(README 2장)"
     return result
 
 
@@ -257,7 +257,7 @@ def run(job: Mapping[str, Any]) -> dict[str, Any]:
                 {
                     "stage": "session",
                     "code": MISSING,
-                    "error": "세션 파일이 없습니다 — 브라우저 확장으로 세션을 전달해 주세요",
+                    "error": "세션 파일이 없습니다 — 그 PC 에서 session.save(session.fetch(token=토큰)) 를 실행하세요(README 2장)",
                 }
             )
             return result
@@ -285,7 +285,7 @@ def run(job: Mapping[str, Any]) -> dict[str, Any]:
             result["stage"] = "login"
             result["code"] = EXPIRED
             result["error"] = (
-                "PC 크롬에 네이버 로그인이 없습니다 — 브라우저 확장으로 세션을 전달하거나 PC 크롬에서 로그인해 주세요"
+                "PC 크롬에 네이버 로그인이 없습니다 — PC 크롬에서 로그인하거나 그 PC 에서 session.save(session.fetch(token=토큰)) 를 실행하세요(README 2장)"
             )
             return result
         if mode == "check":

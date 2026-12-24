@@ -8,8 +8,8 @@
     blog.post("review", {"title": "제목", "texts": ["본문"]}, mode="draft")
 
 세션 파일 기본 위치: Windows ``%LOCALAPPDATA%\\ink\\state.json``,
-그 밖 ``~/.config/ink/state.json``. 브라우저 확장이 같은 PC의
-loopback 수신기(127.0.0.1:8766)로 ``NID_AUT``·``NID_SES`` 두 쿠키만 전달한다.
+그 밖 ``~/.config/ink/state.json``. 확장은 세션을 ink.bloub.app 으로
+보내므로, 이 파일은 ``session.save(session.fetch(token=토큰))`` 으로 만든다(README 2장).
 """
 
 from __future__ import annotations
@@ -67,6 +67,7 @@ from .errors import (
     CRASHED,
     DENIED,
     CORRUPT,
+    LIMIT,
     REQUEST,
     ERROR,
     Fault,
@@ -85,9 +86,10 @@ from .session import Store, verify
 __version__ = "0.3.0"
 
 __all__ = [
-    "ALIGNSUFFIXES",
-    "UNSET",
-    "BRIDGEVERSION",
+    "SUFFIXES",
+    "NIL",
+    "BRIDGE",
+    "LIMIT",
     "Blog",
     "Context",
     "Registry",

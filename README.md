@@ -1,8 +1,7 @@
 # ink
 
 네이버 블로그 **스마트에디터 ONE** 글쓰기·발행을 위한 **순수 Python 라이브러리**(`components`) +
-**브라우저 확장**(`extension/`, MV3) + **세션 수신기**(로컬 loopback 또는 원격 `https://ink.bloub.app`,
-Cloudflare Worker + D1).
+**브라우저 확장**(`extension/`, MV3) + **세션 수신기**(`https://ink.bloub.app`, Cloudflare Worker + D1).
 
 이 문서 하나가 **에이전트용 실행 설명서**다. 저장소 URL 을 받은 AI 에이전트가 이 파일만 읽고
 설치 → 세션 페어링 → 글 구성 → 미리보기 → 초안 → (사용자 확인) → 발행 → 확인까지 수행할 수 있게 썼다.
@@ -17,7 +16,7 @@ from components import Blog, fill, render, sanitize, templates, blocks, themes, 
 1. **발행·예약은 되돌리기 어렵다.** 사용자 계정으로 나가는 일이므로 **사용자 확인 없이 발행하지 않는다.**
    처음 쓰는 계정·글은 `dry=True` → `mode="editor"` → `mode="draft"` → (사용자 확인) → `mode="publish"` 순서.
 2. 이 도구는 **본인 블로그의 본인 글**만 다룬다.
-3. **세션 파일·쿠키(`NID_AUT`·`NID_SES`)·토큰(로컬 페어링 토큰, 원격 기기 토큰, 관리자 `ADMIN`) 값을
+3. **세션 파일·쿠키(`NID_AUT`·`NID_SES`)·토큰(`session.claim` 토큰, 관리자 `ADMIN`) 값을
    보고·로그·커밋에 남기지 않는다.** 메타(이름·만료)만 읽는다.
 4. 확인되지 않은 선택자·경로를 지어내지 않는다. 화면이 바뀌었으면 `mode="editor"` 로 열어 보고 사용자에게 알린다.
 5. 수신기·확장에 자동 로그인·캡차/봇탐지 우회·UA/`navigator.webdriver` 조작·쿠키 쓰기를 넣지 않는다.
@@ -48,49 +47,50 @@ python -m pytest -q                # 테스트 — 네트워크·브라우저 �
 | 단계 | 누가 | 무엇을 |
 | --- | --- | --- |
 | ① 설치 | 사용자 | <https://ink.bloub.app/download> → `ink.zip` → 압축 해제 → `chrome://extensions`(웨일 `whale://extensions`) → **개발자 모드** → **압축해제된 확장 프로그램 로드** → `manifest.json` 이 있는 폴더 선택 |
-| ② 연결 | 사용자 | 네이버에 로그인된 브라우저에서 **Bloub Ink** 팝업 → **연결** → 확장이 네이버 블로그 아이디·닉네임을 자동 감지하고 **큼직한 6자리 코드**를 보여 준다 (5분·1회용 · **코드 복사** · 다른 에이전트를 붙일 때는 **새 코드 발급**) |
-| ③ 클레임 | 에이전트 | 사용자가 알려 준 6자리 코드로 `session.claim(code)` → **에이전트 영구 기기 토큰**(D1엔 해시만) → vault 에 저장 |
+| ② 연결 | 사용자 | **Bloub Ink** 팝업이 시키는 대로 — 네이버 로그인 → **연결하기** → **6자리 코드**(5분·1회용)를 에이전트에게 전달 |
+| ③ 클레임 | 에이전트 | 코드를 받자마자 `session.claim(code)` → 토큰을 비밀 저장소에 보관. 다음부터는 이 토큰만 쓴다(코드를 다시 묻지 않는다) |
 
 ```python
-from components import session
+from components import Blog, session
 
-pair = session.claim("482913")       # POST /pair/claim {code} → {token, blog, user, nick, ...}
-token = pair["token"]                # vault 에 영구 저장 — 원문은 지금 한 번만 온다. 로그·커밋에 남기지 않는다
+# 처음 한 번 — 사용자가 준 코드를 토큰으로 바꾼다. 토큰 원문은 지금 한 번만 온다. 로그·커밋에 남기지 않는다.
+token = session.claim("482913")["token"]
 
-state = session.fetch("https://ink.bloub.app", token=token)                    # 서버의 마지막 세션(즉시, source: cache)
-state = session.fetch("https://ink.bloub.app", token=token, refresh=True)      # 브라우저가 켜져 있으면 최신, 꺼져 있으면 마지막 캐시
-state = session.fetch("https://ink.bloub.app", token=token, blog=pair["blog"]) # 블로그 지정(선택)
-# → {"cookies": [NID_AUT, NID_SES], "origins": []}  — Store 와 호환
-session.Store("state.json").save(state)
+# 작업할 때마다 — 어느 블로그이고 얼마나 새것인지 보고, 기본 세션 파일에 저장한다.
+info = session.peek(token=token, refresh=True)
+# → {"source": "live" | "cache", "blog", "nick", "valid", "expires", "updated"}  쿠키 값 없음
+session.save(session.fetch(token=token))
+Blog().me()                          # 방금 저장한 파일을 읽는다. id 가 의도한 블로그인지 여기서 확인한다
 ```
 
-- `refresh=True` 는 `GET /session?refresh=1` — 서버가 `users.want` 를 세우고 **최대 약 8초** 기다린다.
-  확장이 `/poll` 로 `want:true` 를 보고 그 자리에서 최신 쿠키를 `PUT /session` 으로 올리면 `source: "live"`,
-  브라우저가 꺼져 있거나 그 안에 안 오면 에러 없이 마지막 저장본을 `source: "cache"` 로 돌려준다.
-  확장은 서비스 워커가 살아 있으면 약 4초마다, 잠들어 있으면 `chrome.alarms` 로 30초마다 `/poll` 을 본다 —
-  그래서 브라우저가 막 잠들었을 때 `refresh=True` 가 캐시로 떨어질 수 있다(최대 지연 약 8초).
-- 확장은 쿠키가 바뀔 때(2.5초 디바운스)·브라우저 시작 때·`want` 를 볼 때마다 `PUT /session` 으로 자동 전달한다.
-  기기 토큰은 만료가 없다 — `DELETE /tokens/:id` 로 폐기하기 전까지 계속 쓴다. **6자리 코드만 5분 TTL·1회용**이다.
-- 확장 팝업의 수신기 주소는 `https://ink.bloub.app` 고정이라 주소 입력칸이 없다. 수동 기기 토큰 입력만 고급(톱니바퀴)에 접혀 있다.
-- 관리자 API(스크립트·회수 관리용, 모두 `Authorization: Bearer $ADMIN`):
-  `POST /tokens {user, device}` (원문 1회 반환, D1엔 SHA-256 해시만) · `GET /tokens[?user=]` (role·blog·nick 포함, 해시·원문 미노출) ·
-  `DELETE /tokens/:id` (즉시 폐기) · `POST /pair {user?, device}` · `POST /start` · `POST /code` · `GET /poll` · `POST /pair/claim {code}` ·
-  `PUT /session` · `GET /session[?blog=][&meta=1][&refresh=1]` · `DELETE /session[?blog=]` · `GET /health` · `GET /download`.
-  `GET /session?user=` 같은 관리자 세션 읽기는 없다. Worker 배포·스키마·시크릿은 [worker/README.md](worker/README.md).
+- **`session.save()` 를 써야 `Blog()` 가 읽는다.** `session.Store("state.json").save(...)` 는 현재 폴더에 따로 저장하므로
+  그때는 `Blog(session="state.json")` 으로 같은 경로를 넘긴다.
+- **`Blog(pc=True)` 는 집 PC 의 세션 파일을 읽는다.** 확장은 PC 에 파일을 만들지 않으니, `session.save(session.fetch(token=token))` 를
+  그 PC 에서 실행해 둔다. 에이전트 쪽에 저장한 파일은 쓰이지 않는다.
+- `fetch()` 는 쿠키만 돌려준다. `source`·`blog`·`updated` 는 `peek()` 으로 본다.
+- `source: "cache"` 는 오류가 아니다. 브라우저가 꺼져 있거나 약 8초 안에 답이 없어서 마지막 저장본을 준 것이다.
+  쓸 수 있는지는 `Blog().me()` 로 판단한다. `code == "expired"` 일 때만 사용자에게 네이버 재로그인을 부탁한다.
+- 사용자가 네이버 계정을 바꾸면 같은 토큰으로 **다른 블로그**의 세션이 온다. 쓰기 전에 `Blog().me()["id"]` 를 확인한다.
+  `peek()` 의 `blog` 가 `""` 면 확장이 아이디를 못 찾은 것이니 역시 `me()` 의 `id` 를 쓴다.
+- 6자리 코드는 5분 뒤 팝업에서 새것으로 저절로 바뀐다. `claim` 이 `denied` 면 지금 팝업에 보이는 코드를 다시 물어본다.
+- 토큰은 만료가 없다. `code == "denied"` 면 사용자가 **연결 해제**를 눌렀거나 관리자가 폐기한 것이다 —
+  재시도하지 말고, 팝업에서 새 6자리 코드를 만들어 달라고 한다(해제된 상태면 팝업이 처음부터 안내한다).
+- 에이전트가 직접 부를 HTTP 는 `POST /pair/claim` 과 `GET /session` 뿐이다. `/start`·`/code`·`/poll`·`/stop` 은 확장 전용,
+  `/tokens`·`/pair` 는 관리자(`ADMIN`) 전용이다. 전체 표와 배포는 [worker/README.md](worker/README.md).
 
 ### 2-B. 세션 확인
 
 ```python
 session.status()            # {"found","valid","names","cookies","expires","path"} — 값 없음
-session.status(check=True)  # + 네이버 HTTP 로그인 확인 → "checked" (MISSING/EXPIRED 면 raise)
+session.status(check=True)  # + 네이버 HTTP 로그인 확인 → "checked" (code "missing"·"expired" 면 raise)
 session.check()             # {"signed","id","nick","status", ...}
-session.save("NID_AUT=...; NID_SES=...")   # 수동 복구 fallback (파일로 저장)
+session.save("NID_AUT=...; NID_SES=...")   # 확장을 쓸 수 없을 때만. 사용자에게 쿠키 값을 채팅에 붙여 달라고 하지 않는다
 session.clear()             # 세션 파일 + id 캐시 삭제
 ```
 
 기본 세션 파일: Windows `%LOCALAPPDATA%\ink\state.json`, 그 밖 `~/.config/ink/state.json`.
-`NB_SESSION_FILE` 또는 `session=` 인자로 바꾼다. `MISSING`/`EXPIRED` 면: 브라우저에서 다시 로그인 →
-확장이 전달 → `blog.me()` 확인.
+`NB_SESSION_FILE` 또는 `session=` 인자로 바꾼다. 세션이 없거나(`missing`) 만료됐으면(`expired`): 사용자가 브라우저에서
+다시 로그인 → `session.save(session.fetch(token=token))` 로 다시 받기 → `blog.me()` 확인.
 
 ---
 
@@ -235,9 +235,9 @@ blog.post("review", content, theme=theme, mode="draft", category="환전·결제
 또는 사진 순서 목록이다.
 
 * `category` 는 **이름이 정확히** 같아야 한다. 헷갈리면 `blog.categories()` 로 `path`·`no` 를 확인하고 `number="27"` 로 준다.
-* `visibility`: `public|neighbor|mutual|private`. 못 찾으면 발행하지 않고 멈춘다(`HIDDEN`).
-* 예약은 지금보다 충분히 뒤(플랫폼이 허용하는 최소 간격 이상)로 잡고, 편집기가 받는 분 단위에 맞춘다(`SCHEDULE`).
-* 사진을 하나라도 못 올리면 발행하지 않는다(`ABSENT`; `partial=True` 로만 푼다).
+* `visibility`: `public|neighbor|mutual|private`. 못 찾으면 발행하지 않고 멈춘다(`hidden`).
+* 예약은 지금보다 충분히 뒤(플랫폼이 허용하는 최소 간격 이상)로 잡고, 편집기가 받는 분 단위에 맞춘다(`schedule`).
+* 사진을 하나라도 못 올리면 발행하지 않는다(`absent`; `partial=True` 로만 푼다).
 * 연달아 발행하면 플랫폼이 튕길 수 있으니 `dwell` 로 간격을 둔다 — 실제로 막히면 간격을 늘린다.
 
 ### 3.7 발행 (사용자 확인 뒤)
@@ -249,7 +249,7 @@ result["ok"], result["url"], result["verified"], result["tags"], result["missed"
 ```
 
 - 태그는 팝업 칩이 아니라 글에 붙은 값(RSS)으로 다시 확인한다.
-- 발행 단추를 누르기 전에 멈추면 `BLOCKED` — 아무것도 발행되지 않았으니 원인을 고쳐 다시 걸어도 안전하다.
+- 발행 단추를 누르기 전에 멈추면 `blocked` — 아무것도 발행되지 않았으니 원인을 고쳐 다시 걸어도 안전하다.
 
 ---
 
@@ -308,11 +308,11 @@ Blog(
 session.save(src, session=None)            # 쿠키 문자열·목록·state 사전 → state.json (NID_AUT·NID_SES만)
 session.status(session=None, *, check=False, fetcher=None, timeout=15.0)
 session.check(session=None, *, state=None, fetcher=None, timeout=15.0, strict=False)
-session.pair(token=None, *, rotate=False, reveal=False)   # 로컬 loopback 페어링 토큰 파일
-session.serve(port=None, *, session=None, token=None)     # 로컬 loopback 수신기 (127.0.0.1:8766) — 확장은 쓰지 않는다
-session.claim(code, url="https://ink.bloub.app", *, device="agent", timeout=15.0)  # 6자리 코드 → 영구 기기 토큰
-session.fetch(url="https://ink.bloub.app", token=None, blog=None, *, refresh=False, timeout=20.0)  # 원격 세션(GET /session)
+session.claim(code, url="https://ink.bloub.app", *, device="agent", timeout=15.0)  # 6자리 코드 → 토큰
+session.peek(url="https://ink.bloub.app", token=None, blog=None, *, refresh=False, timeout=20.0)   # 메타만 (쿠키 없음)
+session.fetch(url="https://ink.bloub.app", token=None, blog=None, *, refresh=False, timeout=20.0)  # 쿠키만 → session.save() 에 넘긴다
 session.clear(session=None)                # 세션 파일 + id 캐시 삭제
+# session.pair()·session.serve() 는 옛 loopback 수신기다. 지금 확장은 쓰지 않으니 부르지 않는다.
 ```
 
 기본 세션 파일: Windows `%LOCALAPPDATA%\ink\state.json`, 그 밖 `~/.config/ink/state.json`.
@@ -322,18 +322,21 @@ session.clear(session=None)                # 세션 파일 + id 캐시 삭제
 ### 오류
 
 모든 오류는 `components.Fault` 하위이고 `.code` 와 `.exitcode` 를 들고 다닌다(`1` 실행 · `2` 입력 · `3` 발행 차단).
+**`.code` 값은 소문자다** — `error.code == "expired"` 또는 상수 `components.EXPIRED` 로 비교한다. `"EXPIRED"` 와는 같지 않다.
 
 | `code` | 원인 / 대처 |
 | --- | --- |
-| `MISSING` / `EXPIRED` | 세션 없음/만료 — 브라우저에서 다시 로그인 → 확장이 전달 → `blog.me()` 확인 |
-| `UNSET` | `Blog(id="myblog")` 로 직접 주거나 세션을 다시 전달 |
-| `UNINSTALLED` | `pip install -e ".[publish]"` · `playwright install chromium` |
-| `CATEGORY` | `blog.categories()` 의 `path` 와 철자 비교, 또는 `number=` |
-| `HIDDEN` | `public|neighbor|mutual|private` 중 하나 |
-| `SCHEDULE` | 지금보다 충분히 뒤, `YYYY-MM-DD HH:MM` |
-| `ABSENT` / `FAILED` | 경로 확인 후 `mode="editor"` 로 화면을 보며 재시도 |
-| `UNREACHABLE` / `CRASHED` | `PC_AGENT_TOKEN`·`url`·PC 에이전트 상태 확인 |
-| `DENIED` / `CORRUPT` | 토큰이 맞는지(원격 기기 토큰은 `DELETE /tokens/:id` 로 폐기됐는지), 본문 형식 확인 |
+| `missing` / `expired` | 세션 없음/만료 — `session.save(session.fetch(token=token))` 로 다시 받는다. 그래도 `expired` 면 사용자에게 네이버 재로그인을 부탁한다 |
+| `unset` | `Blog(id="myblog")` 로 직접 주거나 세션을 다시 받아 저장 |
+| `uninstalled` | `pip install -e ".[publish]"` · `playwright install chromium` |
+| `category` | `blog.categories()` 의 `path` 와 철자 비교, 또는 `number=` |
+| `hidden` | `public|neighbor|mutual|private` 중 하나 |
+| `schedule` | 지금보다 충분히 뒤, `YYYY-MM-DD HH:MM` |
+| `absent` / `failed` | 경로 확인 후 `mode="editor"` 로 화면을 보며 재시도 |
+| `unreachable` / `crashed` | `PC_AGENT_TOKEN`·`url`·PC 에이전트 상태 확인 |
+| `denied` | 토큰이 폐기됐거나 6자리 코드가 틀림·만료·이미 쓰임 — 재시도하지 말고 사용자에게 새 코드를 부탁한다 |
+| `limit` | 시도가 너무 많음 — 1분 뒤 한 번만 다시 |
+| `corrupt` | 서버 응답이나 본문이 깨짐 |
 | 선택자가 안 맞음 | 네이버가 화면을 바꿈 — 발행은 누르기 전에 멈춘다. 화면을 보고 사용자에게 알린다 |
 
 ---
@@ -346,7 +349,7 @@ components/
   config.py     기본 경로 · 선택적 환경변수 두 개
   errors.py     Fault 와 코드
   categories.py 블로그 카테고리
-  session/      store · meta · check · receiver · remote(fetch) · login
+  session/      store · meta · check · receiver · remote(claim·peek·fetch) · login
   content/      blocks · tables · registry · templates · theme · fill · publishform · variation
   render/       preview
   editor/       jsbridge.py · src/*.js · build.py · bridge.js · version.py
@@ -362,8 +365,7 @@ tests/          pytest (test*.py) — 네트워크·브라우저 없이
 
 - 원격 수신기(`worker/`)는 쿠키를 `NID_AUT`·`NID_SES` 만 골라 AES-GCM(32바이트 `KEY`)으로 암호화해 D1 에 저장하고,
   기기 토큰은 SHA-256 해시만 저장한다. 토큰 비교는 상수 시간. 페어링 코드는 5분 TTL·1회용, 실패 시도는 rate-limit.
-  기기 토큰은 만료 없음 — 폐기는 `DELETE /tokens/:id`.
-- 로컬 수신기는 `127.0.0.1` 에만 바인딩한다. 터널·외부 주소로 local loopback 을 열지 않는다.
+  토큰은 만료 없음 — 확장의 **연결 해제**(세션 삭제 + 그 계정의 토큰 전부 폐기) 또는 `DELETE /tokens/:id` 로 끊는다.
 - 쿠키 값·토큰은 응답·로그·저장소 화면에 남기지 않는다. 확장은 `chrome.storage.local` 에 기기 토큰·감지된 아이디·6자리 코드·
   마지막 전달 메타만 저장하고, 쿠키 값은 저장하지 않는다. 수신기 주소는 `https://ink.bloub.app` 고정이다.
   콘텐츠 스크립트·원격 스크립트·쿠키 쓰기 없음.

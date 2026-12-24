@@ -58,7 +58,7 @@ def testschema() -> None:
 def testroutes() -> None:
     source = (WORKER / "index.js").read_text(encoding="utf-8")
     for route in ('"/health"', '\"/tokens\"', '\"/pair\"', '\"/pair/claim\"', '\"/session\"', '\"/download\"',
-                  '\"/v1/session\"', '\"/v1/health\"', '\"/start\"', '\"/code\"', '\"/poll\"'):
+                  '\"/v1/session\"', '\"/v1/health\"', '\"/start\"', '\"/code\"', '\"/poll\"', '\"/stop\"'):
         assert route in source, route
     for idea in ("AES-GCM", "SHA-256", "NID_AUT", "NID_SES", "application/zip",
                  'attachment; filename="ink.zip"', "Content-Disposition", "github.com/deongdion/ink",
@@ -89,7 +89,7 @@ def testpackage() -> None:
         for name in names:
             assert (EXT / name).is_file(), name
         assert archive.read("manifest.json") == (EXT / "manifest.json").read_bytes()
-        assert b'"version": "0.4.0"' in archive.read("manifest.json")
+        assert b'"version": "0.5.0"' in archive.read("manifest.json")
 
 
 def testreadme() -> None:

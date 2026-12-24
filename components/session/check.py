@@ -28,13 +28,13 @@ def verify(
     state = state if state is not None else store.load()
     if not state:
         raise Error(
-            "세션 파일이 없습니다 — 브라우저 확장으로 세션을 전달하거나 `components.session.save()` 로 저장해 주세요",
+            "세션 파일이 없습니다 — session.save(session.fetch(token=토큰)) 로 받아 저장하세요. 토큰은 확장의 6자리 코드를 session.claim(code) 에 넣어 받습니다(README 2장)",
             code=MISSING,
         )
     cookies = store.usable(state)
     if not both(cookies):
         raise Error(
-            "살아 있는 로그인 쿠키(NID_AUT·NID_SES)가 없습니다 — 브라우저에서 다시 로그인한 뒤 세션을 전달해 주세요",
+            "살아 있는 로그인 쿠키(NID_AUT·NID_SES)가 없습니다 — 브라우저에서 다시 로그인하면 확장이 새로 올립니다. 그다음 session.save(session.fetch(token=토큰)) 로 다시 받으세요",
             code=MISSING,
         )
     line = net.header(cookies=cookies)

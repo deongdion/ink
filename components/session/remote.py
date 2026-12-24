@@ -2,10 +2,9 @@
 
     from components import session
 
-    state = session.fetch("https://ink.bloub.app", token="기기토큰")
-    state = session.fetch("https://ink.bloub.app", token="기기토큰", blog="myblog")
-    state = session.fetch("https://ink.bloub.app", token="기기토큰", refresh=True)
-    pair = session.claim("482913")          # 확장이 보여 준 6자리 코드 → 영구 기기 토큰
+    pair = session.claim("482913")                         # 6자리 코드 → 토큰(한 번만, 보관할 것)
+    info = session.peek(token=pair["token"], refresh=True)  # 어느 블로그 · 얼마나 새것인지 (쿠키 없음)
+    session.save(session.fetch(token=pair["token"]))       # 기본 세션 파일에 저장 → Blog() 가 읽는다
 
 ``GET /session`` 이 돌려준 AES-GCM 복호화 세션을 로컬 ``state.json`` 과 같은
 Playwright storage_state 모양(``{"cookies": [...], "origins": []}``)으로 돌려준다.
@@ -14,6 +13,7 @@ Playwright storage_state 모양(``{"cookies": [...], "origins": []}``)으로 돌
 ``refresh=True`` 는 ``GET /session?refresh=1`` 이다 — 브라우저 확장이 켜져 있으면 그 자리에서
 최신 쿠키를 올려 ``source: "live"``, 꺼져 있거나 잠시 안에 안 오면 서버에 마지막으로 저장된
 캐시 세션을 ``source: "cache"`` 로 돌려준다(최대 약 8초 기다린다).
+:func:`fetch` 는 쿠키만 돌려주므로 ``source`` 는 :func:`peek` 으로 본다.
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ import urllib.parse
 import urllib.request
 from typing import Any
 
-from ..errors import CORRUPT, DENIED, MISSING, UNREACHABLE
+from ..errors import CORRUPT, DENIED, LIMIT, MISSING, UNREACHABLE
 from .store import COOKIES, Error, filter as clean, wrap
 
 BASE = "https://ink.bloub.app"
@@ -48,9 +48,11 @@ def _json(request: urllib.request.Request, timeout: float, what: str) -> dict[st
             raw = response.read()
     except urllib.error.HTTPError as error:
         if error.code in (401, 403):
-            raise Error("기기 토큰이 맞지 않거나 폐기됐습니다", code=DENIED, exitcode=1) from error
+            raise Error("토큰이 맞지 않거나 폐기됐습니다 — 사용자에게 확장에서 새 6자리 코드를 받아 session.claim(code) 로 다시 연결하세요", code=DENIED, exitcode=1) from error
         if error.code == 404:
-            raise Error("원격에 저장된 세션이 없습니다 — 확장이 아직 전달하지 않았습니다", code=MISSING, exitcode=1) from error
+            raise Error("원격에 저장된 세션이 없습니다 — 확장이 아직 전달하지 않았거나 그 blog 의 세션이 없습니다", code=MISSING, exitcode=1) from error
+        if error.code == 429:
+            raise Error("시도가 너무 많습니다 — 1분 뒤에 다시 하세요", code=LIMIT, exitcode=1) from error
         detail = ""
         try:
             body = json.loads(error.read().decode("utf-8"))
@@ -76,6 +78,53 @@ def _json(request: urllib.request.Request, timeout: float, what: str) -> dict[st
     return data
 
 
+def _session(
+    url: str,
+    token: str | None,
+    blog: str | None,
+    timeout: float,
+    **flags: bool,
+) -> dict[str, Any]:
+    base = _base(url)
+    if not token:
+        raise Error("토큰이 필요합니다 — session.claim(code) 로 받은 토큰을 token= 으로 넘겨 주세요", code=DENIED, exitcode=2)
+    params: dict[str, Any] = {"blog": blog} if blog else {}
+    params.update({name: "1" for name, on in flags.items() if on})
+    address = base + "/session" + ("?" + urllib.parse.urlencode(params) if params else "")
+    request = urllib.request.Request(
+        address,
+        headers={"Authorization": f"Bearer {token}", "Accept": "application/json", "User-Agent": AGENT},
+        method="GET",
+    )
+    return _json(request, timeout, "세션")
+
+
+def peek(
+    url: str = BASE,
+    token: str | None = None,
+    blog: str | None = None,
+    *,
+    refresh: bool = False,
+    timeout: float = 20.0,
+) -> dict[str, Any]:
+    """세션의 메타만 — 쿠키 값은 없다.
+
+    ``{"source", "blog", "nick", "valid", "expires", "updated"}``. ``source`` 가 ``"live"`` 면 방금
+    브라우저가 올린 것이고 ``"cache"`` 면 ``updated`` 때 저장된 것이다. ``blog`` 가 ``""`` 면 확장이
+    아이디를 못 찾은 것이니 ``session.check()`` 의 ``id`` 를 쓴다.
+    """
+    data = _session(url, token, blog, timeout, meta=True, refresh=refresh)
+    found = str(data.get("blog") or "")
+    return {
+        "source": str(data.get("source") or "cache"),
+        "blog": "" if found == "default" else found,
+        "nick": str(data.get("nick") or ""),
+        "valid": bool(data.get("valid")),
+        "expires": data.get("expires"),
+        "updated": data.get("updated"),
+    }
+
+
 def fetch(
     url: str = BASE,
     token: str | None = None,
@@ -84,22 +133,8 @@ def fetch(
     refresh: bool = False,
     timeout: float = 20.0,
 ) -> dict[str, Any]:
-    """``GET {url}/session`` → ``Store`` 가 읽는 state 사전(``{"cookies", "origins"}``)."""
-    base = _base(url)
-    if not token:
-        raise Error("기기 토큰이 필요합니다 — 페어링으로 발급받은 토큰을 넘겨 주세요", code=DENIED, exitcode=2)
-    params: dict[str, Any] = {}
-    if blog:
-        params["blog"] = blog
-    if refresh:
-        params["refresh"] = "1"
-    address = base + "/session" + ("?" + urllib.parse.urlencode(params) if params else "")
-    request = urllib.request.Request(
-        address,
-        headers={"Authorization": f"Bearer {token}", "Accept": "application/json", "User-Agent": AGENT},
-        method="GET",
-    )
-    data = _json(request, timeout, "세션")
+    """``GET {url}/session`` → state 사전(``{"cookies", "origins"}``). ``session.save()`` 에 그대로 넘긴다."""
+    data = _session(url, token, blog, timeout, refresh=refresh)
     state = data.get("state")
     cookies = state.get("cookies") if isinstance(state, dict) else None
     if not isinstance(cookies, list):
