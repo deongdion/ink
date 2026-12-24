@@ -18,18 +18,21 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable, Mapping
 
 from . import net
+from .errors import CATEGORY_NOT_FOUND, ComponentError
 
 CATEGORY_API = "https://m.blog.naver.com/api/blogs/{blog_id}/category-list"
 SOURCE = "m.blog.naver.com"
 FETCH = Callable[..., str]
 
 
-class CategoryError(RuntimeError):
+class CategoryError(ComponentError):
     """카테고리를 읽지 못했을 때."""
 
-    def __init__(self, message: str, *, status: int = 0) -> None:
-        super().__init__(message)
-        self.status = status
+    code = CATEGORY_NOT_FOUND
+    exit_code = 1
+
+    def __init__(self, message: str, *, status: int = 0, code: str | None = None) -> None:
+        super().__init__(message, status=status if status else None, code=code)
 
 
 @dataclass
@@ -171,17 +174,13 @@ def fetch_categories(
         "User-Agent": net.UA_MOBILE,
     }
     cookie_value = net.cookie_header(cookies=cookies, cookie=cookie, storage_state=storage_state)
-    if not cookie_value:
-        from .session import cookies_from_env
-
-        cookie_value = net.cookie_header(cookies=cookies_from_env())
     fetch = fetcher or net.fetch_text
     try:
         text = fetch(url, headers=headers, cookie=cookie_value, timeout=timeout)
     except net.NetError as error:
         if error.status in (401, 403):
             raise CategoryError(
-                "이 블로그의 카테고리는 로그인해야 열립니다 — --storage-state 또는 --cookie 로 세션을 주세요",
+                "이 블로그의 카테고리는 로그인해야 열립니다 — 세션(확장 전달 또는 --storage-state)을 주세요",
                 status=error.status,
             ) from error
         if error.status == 404:

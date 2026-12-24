@@ -1,6 +1,6 @@
 """네이버 응답 읽기 — HTTP 한 곳에 모은 얇은 껍데기.
 
-카테고리·검색·글 분석은 모두 공개 주소를 읽는다(비공개 블로그만 세션 쿠키를
+카테고리 조회와 로그인 확인이 공개 주소를 읽는다(비공개 블로그만 세션 쿠키를
 붙인다). 표준 라이브러리만 쓴다 — 이 패키지의 핵심 의존성은 PyYAML 하나뿐이다.
 
 응답 몇 가지는 JSON 앞에 ``)]}',`` 같은 가드 문자열을 붙여 온다(네이버가
@@ -14,7 +14,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Any, Iterable, Mapping
+from typing import Any, Callable, Iterable, Mapping
 
 UA_PC = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -73,13 +73,22 @@ def cookie_header(
         if isinstance(storage_state, Mapping):
             state = storage_state
         else:
-            from .session import load_storage_state
+            from .session.store import load_storage_state
 
             state = load_storage_state(storage_state)
         now = time.time()
+        allowed = None
+        try:
+            from .session.store import ALLOWED_COOKIES
+
+            allowed = set(ALLOWED_COOKIES)
+        except Exception:  # noqa: BLE001 — 옛 호출 호환
+            allowed = None
         for item in (state or {}).get("cookies") or []:
             name = item.get("name")
             if not name:
+                continue
+            if allowed is not None and name not in allowed:
                 continue
             if "naver.com" not in str(item.get("domain") or "naver.com"):
                 continue
@@ -159,6 +168,19 @@ def _open(
     except urllib.error.URLError as error:
         raise NetError(f"연결하지 못했습니다: {error.reason} — {url}", url=url) from error
     return data.decode(encoding or charset, "replace")
+
+
+def fetch_json(
+    url: str,
+    *,
+    headers: Mapping[str, str] | None = None,
+    cookie: str | None = None,
+    timeout: float = 15.0,
+    fetcher: "Callable[..., str] | None" = None,
+) -> Any:
+    """주소 하나를 읽어 JSON 으로 푼다(``)]}',`` 가드 걷어냄)."""
+    fetch = fetcher or fetch_text
+    return parse_json(fetch(url, headers=headers, cookie=cookie, timeout=timeout))
 
 
 def quote(value: str) -> str:

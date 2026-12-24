@@ -7,7 +7,7 @@ import json
 
 import pytest
 
-from components import pcrpc
+from components.pc import rpc as pcrpc
 
 
 class FakeResponse(io.BytesIO):

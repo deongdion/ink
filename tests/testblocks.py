@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from components import blocks
+from components.content import blocks
 
 
 @pytest.mark.parametrize("slot", blocks.SLOTS)

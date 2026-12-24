@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from components.variation import StyleProfile, spread
+from components.content.variation import StyleProfile, spread
 
 
 def test_defaults_are_valid() -> None:
@@ -13,7 +13,7 @@ def test_defaults_are_valid() -> None:
     assert profile.body_size in StyleProfile.BODY_SIZES
     assert profile.line_layout in StyleProfile.LINE_LAYOUTS
     assert profile.og_layout in StyleProfile.OG_LAYOUTS
-    assert profile.heading_size == "fs19"  # audit 이 소제목으로 알아보는 크기
+    assert profile.heading_size == "fs19"  # 소제목(인용구) 기본 크기
 
 
 def test_random_spreads_across_options() -> None:

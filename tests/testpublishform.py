@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import pytest
 
-from components import blocks
-from components.publishform import (
+from components.content import blocks
+from components.content.publishform import (
     Upload,
     display_size,
     hidden_image_component,

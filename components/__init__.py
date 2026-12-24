@@ -1,7 +1,7 @@
 """components — 네이버 블로그 스마트에디터 ONE 블럭 도구.
 
-블럭 컴포넌트 → 템플릿 → 채우기 → 발행 → 성과 조회까지, 사용자 PC·크롬 확장
-없이 피클/서버에서 단독으로 도는 모음이다.
+블럭 컴포넌트 → 템플릿 → 채우기 → 발행(로컬 Playwright 또는 집 PC 크롬)까지.
+세션은 PC의 브라우저 확장이 loopback 수신기로 전달한다(값은 PC 밖으로 나가지 않는다).
 
     from components import Template, Theme, fill, BlockRegistry
 
@@ -9,12 +9,13 @@
     result = fill("review", {"title": "제목", "texts": ["본문"]}, theme=theme)
     document = result.document
 
-CLI 는 ``nbblog``, MCP 서버는 ``nbblogmcp``.
+CLI 는 ``nbblog``.
 """
 
 from __future__ import annotations
 
-from .blocks import (
+from .categories import CategoryError, fetch_categories
+from .content.blocks import (
     ALIGN_SUFFIXES,
     DEFAULT_OVERLAY,
     DUMMY_PIECES,
@@ -26,37 +27,46 @@ from .blocks import (
     SECTION_TEXT,
     SLOTS,
     create_block,
+    is_animated_sticker,
     parse_slot,
     split_align,
     sticker_url,
 )
-from .categories import CategoryError, fetch_categories
-from .fill import FillResult, Layout, apply_content, document_from_template, fill, with_represent_image
-from .keywords import verify_keyword
-from .neighbors import (
-    NeighborError,
-    accept_requests,
-    collect_rss_posts,
-    fetch_all_buddies,
-    fetch_buddies,
-    fetch_pending_requests,
-    fetch_posts,
-    send_requests,
+from .content.fill import (
+    FillResult,
+    Layout,
+    apply_content,
+    document_from_template,
+    fill,
+    with_represent_image,
 )
-from .publishform import Upload, to_publish_document
-from .research import PostError, SearchError, analyze_post, analyze_search, search_blogs
-from .registry import BlockContext, BlockRegistry, RegistryError, default_registry
-from .templates import BlockSpec, Template, TemplateError, list_templates, save_template, templates_dir
-from .theme import Theme, ThemeError, load_theme
+from .content.publishform import Upload, to_publish_document
+from .content.registry import BlockContext, BlockRegistry, RegistryError, default_registry
+from .content.templates import BlockSpec, Template, TemplateError, list_templates, save_template, templates_dir
+from .content.theme import Theme, ThemeError, load_theme
+from .editor.version import VERSION as BRIDGE_VERSION
+from .errors import ComponentError
+from .publish import (
+    NaverBlogPublisher,
+    NotConfigured,
+    PublishBlocked,
+    PublishError,
+    PublishPlan,
+    PublishResult,
+    publish_document,
+)
+from .session import SessionError, SessionStore, check_session
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 __all__ = [
     "ALIGN_SUFFIXES",
+    "BRIDGE_VERSION",
     "BlockContext",
     "BlockRegistry",
     "BlockSpec",
     "CategoryError",
+    "ComponentError",
     "DEFAULT_OVERLAY",
     "DUMMY_PIECES",
     "DUMMY_SIZE",
@@ -65,43 +75,40 @@ __all__ = [
     "HEAD_TEXT",
     "Layout",
     "NOTE_MARKS",
-    "NeighborError",
-    "PostError",
+    "NaverBlogPublisher",
+    "NotConfigured",
+    "PublishBlocked",
+    "PublishError",
+    "PublishPlan",
+    "PublishResult",
     "RegistryError",
-    "SearchError",
     "SECTION_PIN",
     "SECTION_TEXT",
     "SLOTS",
+    "SessionError",
+    "SessionStore",
     "Template",
     "TemplateError",
     "Theme",
     "ThemeError",
     "Upload",
-    "accept_requests",
-    "analyze_post",
-    "analyze_search",
     "apply_content",
-    "collect_rss_posts",
+    "check_session",
     "create_block",
     "default_registry",
     "document_from_template",
-    "fetch_all_buddies",
-    "fetch_buddies",
     "fetch_categories",
-    "fetch_pending_requests",
-    "fetch_posts",
     "fill",
+    "is_animated_sticker",
     "list_templates",
     "load_theme",
     "parse_slot",
+    "publish_document",
     "save_template",
-    "search_blogs",
-    "send_requests",
     "split_align",
     "sticker_url",
     "templates_dir",
     "to_publish_document",
-    "verify_keyword",
     "with_represent_image",
     "__version__",
 ]

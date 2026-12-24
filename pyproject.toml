@@ -4,13 +4,13 @@ build-backend = "hatchling.build"
 
 [project]
 name = "nbcomponents"
-version = "0.1.0"
-description = "네이버 블로그 스마트에디터 ONE 블럭 컴포넌트 · 템플릿 · 채우기 · 발행 (PC·크롬 확장 불필요)"
+version = "0.2.0"
+description = "네이버 블로그 스마트에디터 ONE 블럭 컴포넌트 · 템플릿 · 채우기 · 발행 + 브라우저 확장 세션 전달"
 readme = "README.md"
 requires-python = ">=3.12"
 license = { text = "MIT" }
 authors = [{ name = "components contributors" }]
-keywords = ["naver", "blog", "smarteditor", "playwright", "mcp", "template"]
+keywords = ["naver", "blog", "smarteditor", "playwright", "template", "extension"]
 classifiers = [
   "Programming Language :: Python :: 3.12",
   "Operating System :: OS Independent",
@@ -24,22 +24,19 @@ dependencies = [
 [project.optional-dependencies]
 # 발행(Playwright) — 설치하면 브라우저도 한 번 받아야 한다: playwright install chromium
 publish = ["playwright>=1.40"]
-# MCP 서버 — 피클 밖의 MCP 클라이언트에서도 쓸 수 있다
-mcp = ["mcp>=1.2"]
-# 더미 사진(5조각 콜라주) 생성 · 사진 지문·메타 후처리
+# 사진 후처리(sanitize) — Pillow 필수, piexif·numpy 는 있으면 더 정확하게
 images = ["Pillow>=10", "piexif>=1.1", "numpy>=1.26"]
 # 개발
-dev = ["pytest>=8", "playwright>=1.40", "mcp>=1.2", "Pillow>=10", "piexif>=1.1", "numpy>=1.26"]
+dev = ["pytest>=8", "playwright>=1.40", "Pillow>=10", "piexif>=1.1", "numpy>=1.26"]
 
 [project.scripts]
-nbblog = "components.cli:main"
-nbblogmcp = "components.mcpserver:main"
+nbblog = "components.cli.main:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["components"]
 
 [tool.hatch.build.targets.sdist]
-include = ["components", "tests", "examples", "README.md", "PICKLE.md"]
+include = ["components", "extension", "tests", "examples", "README.md", "PICKLE.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

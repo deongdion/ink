@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import pytest
 
-from components import blocks
-from components.registry import BlockContext, BlockRegistry, RegistryError, default_registry
+from components.content import blocks
+from components.content.registry import BlockContext, BlockRegistry, RegistryError, default_registry
 
 
 def ctx(**content) -> BlockContext:

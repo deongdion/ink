@@ -5,8 +5,10 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from components import jsbridge, publish
-from components.blocks import text_block
+from components.editor import jsbridge
+from components import publish
+from components.errors import ComponentError
+from components.content.blocks import text_block
 from components.publish import NaverBlogPublisher, PublishBlocked, PublishPlan, dialog_plan, parse_schedule
 
 SEOUL = ZoneInfo("Asia/Seoul")
@@ -23,7 +25,7 @@ def document() -> dict:
 
 
 def make_page(records=None, fail_upload=False):
-    from tests.conftest import FakePage
+    from conftest import FakePage
 
     state = {"url": "https://blog.naver.com/myblog/postwrite"}
     records = records if records is not None else [
@@ -83,18 +85,21 @@ def test_dialog_plan_rounds_minutes() -> None:
 
 def test_schedule_too_close_rejected() -> None:
     soon = datetime.now(SEOUL) + timedelta(minutes=1)
-    with pytest.raises(ValueError):
+    with pytest.raises(ComponentError) as error:
         parse_schedule(soon)
+    assert error.value.code == "SCHEDULE_INVALID"
 
 
 def test_schedule_requires_value() -> None:
-    with pytest.raises(ValueError):
+    with pytest.raises(ComponentError) as error:
         dialog_plan(PublishPlan(mode="schedule"))
+    assert error.value.code == "SCHEDULE_INVALID"
 
 
 def test_visibility_validation() -> None:
-    with pytest.raises(ValueError):
+    with pytest.raises(ComponentError) as error:
         PublishPlan(visibility="everyone")
+    assert error.value.code == "VISIBILITY_NOT_FOUND"
 
 
 def test_mode_validation() -> None:
@@ -184,17 +189,11 @@ def test_run_schedule_mode() -> None:
     assert script and '"date": "2099. 01. 02"' in script
 
 
-def test_no_session_raises_configured(monkeypatch) -> None:
-    monkeypatch.delenv("NAVER_COOKIE", raising=False)
-    monkeypatch.delenv("NAVER_NID_AUT", raising=False)
-    monkeypatch.delenv("NAVER_NID_SES", raising=False)
-    monkeypatch.delenv("NB_STORAGE_STATE", raising=False)
-    from components import session
-
-    monkeypatch.setattr(session, "DEFAULT_STATE", "/nonexistent/state.json")
+def test_no_session_raises_configured() -> None:
     publisher = NaverBlogPublisher("myblog", storage_state="/nonexistent/state.json")
-    with pytest.raises(publish.NotConfigured):
+    with pytest.raises(publish.NotConfigured) as error:
         publisher.start()
+    assert error.value.code in ("SESSION_MISSING", "PLAYWRIGHT_MISSING")
 
 
 def test_reconcile_tags_uses_published_post_as_truth() -> None:
