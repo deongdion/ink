@@ -18,9 +18,9 @@
     $("avatar").setAttribute("expression", expression || "auto");
   }
 
-  function plate(text, tone) {
+  function plate(text, settled) {
     $("badge").textContent = text;
-    $("badge").dataset.tone = tone || "";
+    $("badge").dataset.settled = String(Boolean(settled));
   }
 
   function complain(fault) {
@@ -56,19 +56,19 @@
     $("delivery").title = last && last.at ? new Date(last.at).toLocaleString("ko-KR") : "";
 
     if (!paired) {
-      plate("연결 필요", "attention");
+      plate("연결 필요");
       feel("idle", "curious");
     } else if (!local.valid) {
-      plate("로그인 필요", "attention");
+      plate("로그인 필요");
       feel("idle", "curious");
     } else if (fault || (last && !last.valid)) {
-      plate("전달 안 됨", "bad");
+      plate("전달 안 됨");
       feel("idle", "sorry");
     } else if (last) {
-      plate("전달됨", "good");
+      plate("전달됨", true);
       feel("idle", "smile");
     } else {
-      plate("전달 준비됨");
+      plate("전달 준비됨", true);
       feel("idle");
     }
 
@@ -92,7 +92,7 @@
   function refresh(refused) {
     chrome.runtime.sendMessage({ type: "status" }, (status) => {
       if (chrome.runtime.lastError || !status || !status.ok) {
-        plate("확인 실패", "bad");
+        plate("확인 실패");
         $("deliver").disabled = false;
         return;
       }
