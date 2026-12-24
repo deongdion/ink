@@ -7,10 +7,9 @@
 입수 경로는 둘이다.
 
 1. 브라우저 확장 → PC loopback 수신기(:mod:`components.session.receiver`) → 저장
-2. 수동 fallback — ``nbblog session import --file|--cookie`` (로컬 디버그용 ``session login``)
+2. Python API — :func:`components.session.save` (로컬 디버그용 ``session login``)
 
-환경변수 쿠키(``NAVER_COOKIE`` / ``NAVER_NID_AUT`` / ``NAVER_NID_SES``) 경로는
-없앴다 — 프로세스 환경과 로그로 새기 쉽다.
+저장·삭제할 때마다 세션 옆의 blog_id 캐시(:mod:`components.session.meta`)도 지운다.
 """
 
 from __future__ import annotations
@@ -24,6 +23,7 @@ from typing import Any, Iterable, Mapping
 
 from .. import config
 from ..errors import EXIT_USAGE, SESSION_MISSING, ComponentError
+from .meta import clear_meta
 
 NAVER_DOMAIN = ".naver.com"
 ALLOWED_COOKIES = ("NID_AUT", "NID_SES")
@@ -249,31 +249,20 @@ def _restrict(path: Path) -> None:
 class SessionStore:
     """``storage_state.json`` 하나를 읽고 원자적으로 쓴다."""
 
-    def __init__(self, path: str | Path | None = None, *, allow_legacy: bool = True) -> None:
-        self._explicit = path is not None
-        self.path = Path(path).expanduser() if path is not None else config.default_session_path()
-        self.allow_legacy = allow_legacy
-
-    def candidates(self) -> list[Path]:
-        paths = [self.path]
-        if self.allow_legacy and not self._explicit:
-            for legacy in config.legacy_session_paths():
-                if legacy not in paths:
-                    paths.append(legacy)
-        return paths
+    def __init__(self, path: str | Path | None = None) -> None:
+        self.path = config.default_session_path(path)
 
     def load(self) -> dict[str, Any] | None:
-        for candidate in self.candidates():
-            if not candidate.exists():
-                continue
-            try:
-                data = json.loads(candidate.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError) as error:
-                raise SessionError(f"세션 파일을 읽지 못했습니다: {candidate} ({error})") from error
-            if not isinstance(data, Mapping) or not isinstance(data.get("cookies"), list):
-                raise SessionError(f"세션 파일 모양이 아닙니다: {candidate}")
-            return dict(data)
-        return None
+        candidate = self.path
+        if not candidate.exists():
+            return None
+        try:
+            data = json.loads(candidate.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as error:
+            raise SessionError(f"세션 파일을 읽지 못했습니다: {candidate} ({error})") from error
+        if not isinstance(data, Mapping) or not isinstance(data.get("cookies"), list):
+            raise SessionError(f"세션 파일 모양이 아닙니다: {candidate}")
+        return dict(data)
 
     def save(self, state: Mapping[str, Any]) -> Path:
         """허용 쿠키만 정규화해 원자적으로 저장한다(temp → 0600 → os.replace)."""
@@ -302,6 +291,7 @@ class SessionStore:
                     tmp.unlink()
                 except OSError:
                     pass
+        clear_meta(target)
         return target
 
     def cookies_for_playwright(self, state: Mapping[str, Any] | None = None) -> list[dict[str, Any]]:
@@ -316,7 +306,8 @@ class SessionStore:
         return {"found": bool(state), **cookie_summary(state)}
 
     def clear(self) -> bool:
-        """세션 파일을 지운다 — 있으면 True."""
+        """세션 파일과 옆의 blog_id 캐시를 지운다 — 세션 파일이 있었으면 True."""
+        clear_meta(self.path)
         if self.path.exists():
             self.path.unlink()
             return True
@@ -329,7 +320,7 @@ class SessionStore:
 
 
 def save_storage_state(state: Mapping[str, Any], path: str | Path | None = None) -> Path:
-    return SessionStore(path, allow_legacy=False).save(state)
+    return SessionStore(path).save(state)
 
 
 def import_cookie_header(cookie: str, path: str | Path | None = None) -> Path:

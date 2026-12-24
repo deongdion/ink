@@ -11,7 +11,7 @@
     install          window.__NB 를 심는다 (한 번)
     probe            편집기가 준비됐나
     upload           사진을 붙여넣고 업로드 기록을 받는다 (base64 를 넘긴다)
-    payload          업로드 기록으로 발행 폼 문서를 만든다 (파이썬 쪽 — CLI payload)
+    payload          업로드 기록으로 발행 폼 문서를 만든다 (``Blog.payload``)
     replace          문서 전체를 편집기에 얹는다
     runDialog        카테고리·태그·예약·공개설정을 정하고 발행한다
 """
@@ -416,8 +416,9 @@ def _run_markdown(scripts: Mapping[str, Any], has_payload: bool, has_plan: bool)
     else:
         lines += [
             "4. 사진 업로드 기록으로 발행 폼을 먼저 만든다",
-            "```",
-            "nbblog payload --document 내문서.json --uploads uploads.json --out payload.json",
+            "```python",
+            "from components import Blog",
+            "payload = Blog(blog_id='myblog').payload(document, uploads=uploads)",
             "```",
         ]
     if has_plan:

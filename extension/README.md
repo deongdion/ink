@@ -19,12 +19,13 @@
 ## 1회 설정
 
 1. PC에서 페어링 토큰을 만든다 — **토큰 원문은 파일에만** 있다.
-   ```bash
-   nbblog session pair              # 토큰 파일: %LOCALAPPDATA%\nbcomponents\receiver-token (Unix ~/.config/nbcomponents/receiver-token)
+   ```python
+   from components import session
+   session.pair()          # 토큰 파일: %LOCALAPPDATA%\nbcomponents\receiver-token (Unix ~/.config/nbcomponents/receiver-token)
    ```
 2. PC에서 수신기를 띄운다(또는 PC 발행/확인 때 자동 기동).
-   ```bash
-   nbblog session serve             # 127.0.0.1:8766 에만 바인딩
+   ```python
+   session.serve()         # 127.0.0.1:8766 에만 바인딩
    ```
 3. 브라우저(웨일/크롬) 확장 관리 화면 → 개발자 모드 → **압축해제된 확장 프로그램 로드** →
    이 `extension/` 폴더를 고른다. *(MV3 압축해제 로드가 웨일에서 안 되면 크롬에서 하면 된다.)*
@@ -32,8 +33,8 @@
 5. 브라우저에서 네이버에 로그인돼 있으면 끝. 쿠키가 바뀔 때마다 자동으로 전달되고,
    팝업에 `✓ 전달됨 · 만료 …` 가 표시된다. `지금 전달` 로 수동 전달도 된다.
 
-토큰을 바꾸려면 `nbblog session pair --rotate` 로 새로 만들고 옵션에 다시 붙여넣는다.
-세션 파일을 지우려면 `nbblog session clear`.
+토큰을 바꾸려면 `session.pair(rotate=True)` 로 새로 만들고 옵션에 다시 붙여넣는다.
+세션 파일을 지우려면 `session.clear()`.
 
 ## 전달 프로토콜
 

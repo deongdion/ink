@@ -9,7 +9,8 @@
 하위 분류(예: ``항공권 정보 > 아시아`` 와 ``여행지 소개 > 아시아``)를 구분할 수
 있게 ``parentNo``·``parentName``·``path`` 를 항상 같이 돌려준다.
 
-    nbblog categories --blog-id myblog
+    from components import Blog
+    categories = Blog().categories()
 """
 
 from __future__ import annotations
@@ -195,7 +196,7 @@ def flat_names(result: Mapping[str, Any]) -> list[str]:
 
 
 def summary_lines(result: Mapping[str, Any]) -> str:
-    """CLI·MCP 가 곁들이는 한눈 요약."""
+    """사람이 읽는 한눈 요약."""
     lines = [f"카테고리 {result.get('count', 0)}개 (글 {result.get('postCount') or '?'}개)"]
     for item in result.get("flat") or []:
         indent = "  " * int(item.get("depth") or 0)

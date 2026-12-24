@@ -4,12 +4,13 @@
 파이썬(playwright 가 깔린 venv)으로 돌린다. 세션은 PC의 세션 파일(확장 → loopback
 수신기가 저장)에서 읽어 크롬에 심는다 — 쿠키 값은 이 프로세스로 넘어오지 않는다.
 
-    from components.pc.publish import publish_on_pc, check_pc, session_status_on_pc
+    from components.pc import publish_on_pc, check_pc, session_status_on_pc
 
     check_pc(blog_id="myblog")           # PC 크롬으로 편집기 확인
     publish_on_pc(document, images, blog_id="myblog", mode="editor")
 
-토큰은 ``PC_AGENT_TOKEN`` 환경변수(또는 ``token`` 인자)로만 받는다.
+토큰은 ``token=`` 인자(없으면 ``PC_AGENT_TOKEN`` 환경변수)로만 받는다.
+에이전트 주소는 ``base_url=`` 인자(기본 ``https://pc.rockp.in``).
 """
 
 from __future__ import annotations
@@ -17,16 +18,15 @@ from __future__ import annotations
 import hashlib
 import io
 import json
-import os
 import tarfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Iterable, Mapping, Sequence
+from typing import Any, Mapping, Sequence
 
 from .. import config
 from ..editor import jsbridge
-from ..errors import PC_JOB_FAILED, ComponentError
-from .rpc import TOKEN_ENV, PcAgent, PcAgentError
+from ..errors import BLOG_ID_MISSING, PC_JOB_FAILED, ComponentError, EXIT_USAGE
+from .rpc import PcAgent, PcAgentError
 from .runner import _document as document_of
 
 PACKAGE_DIR = "pkg"
@@ -73,13 +73,12 @@ class PcPublish:
     session_file: str = ""
 
     def __post_init__(self) -> None:
-        settings = config.settings()
-        self.remote_root = (self.remote_root or settings.remote_root).replace("/", "\\").strip("\\")
-        self.python = self.python or settings.pc_python
-        self.channel = self.channel or settings.pc_channel
-        self.headless = self.headless or settings.pc_headless
-        self.home = self.home or settings.pc_home
-        self.session_file = self.session_file or settings.session_file
+        self.remote_root = (self.remote_root or config.DEFAULT_REMOTE_ROOT).replace("/", "\\").strip("\\")
+        self.python = self.python or f"{self.remote_root}\\.venv\\Scripts\\python.exe"
+        self.channel = self.channel or "chrome"
+        self.headless = bool(self.headless)
+        self.home = str(self.home or "").strip()
+        self.session_file = str(self.session_file or "").strip()
 
     # -- 경로 --------------------------------------------------------------
     @property
@@ -195,7 +194,7 @@ class PcPublish:
     # -- 확인 --------------------------------------------------------------
     def check(self, blog_id: str) -> dict[str, Any]:
         """PC 크롬으로 편집기를 열어 로그인·브라우저 상태를 본다(글은 쓰지 않는다)."""
-        blog_id = config.settings(blog_id=blog_id).require_blog_id()
+        blog_id = _require_blog_id(blog_id)
         self.sync_package()
         job = self.base_job(blog_id, "check")
         job["screenshot"] = self._win(self.remote_root, JOBS_DIR, "check", "editor.png")
@@ -207,7 +206,7 @@ class PcPublish:
     def login(self, blog_id: str, *, wait_seconds: int = 240,
               qr: bool = True, local_shot: str | Path | None = None) -> dict[str, Any]:
         """PC 크롬에 네이버 로그인 한 번을 받아 둔다(사람이 창에서 로그인/QR 승인)."""
-        blog_id = config.settings(blog_id=blog_id).require_blog_id()
+        blog_id = _require_blog_id(blog_id)
         self.sync_package()
         job = self.base_job(blog_id, "login")
         job.update({
@@ -252,7 +251,7 @@ class PcPublish:
         job_id: str = "publish",
     ) -> dict[str, Any]:
         """PC 크롬으로 편집기에 문서를 얹는다(기본) 또는 발행한다."""
-        blog_id = config.settings(blog_id=blog_id).require_blog_id()
+        blog_id = _require_blog_id(blog_id)
         self.sync_package()
         document = document_of(document)
         if images is None:
@@ -347,36 +346,49 @@ class PcPublish:
             return {"started": False, "running": False, "error": str(error)}
 
 
-def agent_from_env(token: str | None = None, base_url: str | None = None, **kwargs: Any) -> PcAgent:
-    settings = config.settings(pc_agent_token=token if token is not None else None)
-    return PcAgent(base_url=base_url or settings.pc_agent_base, token=settings.pc_agent_token, **kwargs)
+def _require_blog_id(blog_id: str | None) -> str:
+    picked = str(blog_id or "").strip()
+    if not picked:
+        raise ComponentError(
+            "블로그 아이디가 필요합니다 — blog_id= 를 주거나 세션에서 자동으로 읽히게 해 주세요",
+            code=BLOG_ID_MISSING,
+            exit_code=EXIT_USAGE,
+        )
+    return picked
 
 
-def _pc(token: str | None, *, remote_root: str | None = None, **kwargs: Any) -> PcPublish:
-    agent = agent_from_env(token)
-    return PcPublish(agent=agent, remote_root=remote_root or "", **kwargs)
+def make_agent(token: str | None = None, base_url: str | None = None, **kwargs: Any) -> PcAgent:
+    """PC 에이전트 하나 — token 인자 > ``PC_AGENT_TOKEN`` 환경변수."""
+    return PcAgent(base_url=base_url or config.DEFAULT_PC_URL, token=config.pc_token(token) or None, **kwargs)
+
+
+def _pc(token: str | None, *, base_url: str | None = None, remote_root: str | None = None,
+        **kwargs: Any) -> PcPublish:
+    agent = make_agent(token, base_url)
+    return PcPublish(agent=agent, remote_root=remote_root or config.DEFAULT_REMOTE_ROOT, **kwargs)
 
 
 def check_pc(token: str | None = None, *, blog_id: str = "", remote_root: str | None = None,
-             **kwargs: Any) -> dict[str, Any]:
+             base_url: str | None = None, **kwargs: Any) -> dict[str, Any]:
     """한 줄 확인 — PC 크롬이 살아 있고 네이버에 로그인돼 있는지."""
-    pc = _pc(token, remote_root=remote_root, **kwargs)
+    pc = _pc(token, base_url=base_url, remote_root=remote_root, **kwargs)
     pc.ensure_receiver()
     return pc.check(blog_id)
 
 
 def login_pc(token: str | None = None, *, blog_id: str = "", wait_seconds: int = 240,
              qr: bool = True, local_shot: str | Path | None = None,
-             remote_root: str | None = None, **kwargs: Any) -> dict[str, Any]:
+             remote_root: str | None = None, base_url: str | None = None,
+             **kwargs: Any) -> dict[str, Any]:
     """PC 크롬 로그인 창을 열어 두고 기다린다 — 사람이 로그인하거나 QR 을 승인한다."""
-    pc = _pc(token, remote_root=remote_root, **kwargs)
+    pc = _pc(token, base_url=base_url, remote_root=remote_root, **kwargs)
     return pc.login(blog_id, wait_seconds=wait_seconds, qr=qr, local_shot=local_shot)
 
 
 def session_status_on_pc(token: str | None = None, *, remote_root: str | None = None,
-                         **kwargs: Any) -> dict[str, Any]:
+                         base_url: str | None = None, **kwargs: Any) -> dict[str, Any]:
     """PC 세션 파일의 메타만 — 값은 싣지 않는다."""
-    pc = _pc(token, remote_root=remote_root, **kwargs)
+    pc = _pc(token, base_url=base_url, remote_root=remote_root, **kwargs)
     return pc.session_status()
 
 
@@ -384,41 +396,14 @@ def publish_on_pc(document: Mapping[str, Any], images: Mapping[str, str | Path] 
                   *, token: str | None = None, blog_id: str = "", title: str = "",
                   mode: str = "editor", plan: Mapping[str, Any] | None = None,
                   font: str = "nanumgothic", dwell_seconds: int = 0,
-                  remote_root: str | None = None, **kwargs: Any) -> dict[str, Any]:
+                  remote_root: str | None = None, base_url: str | None = None,
+                  **kwargs: Any) -> dict[str, Any]:
     """PC 크롬으로 발행(기본은 편집기까지만)."""
-    pc = _pc(token, remote_root=remote_root, **kwargs)
+    pc = _pc(token, base_url=base_url, remote_root=remote_root, **kwargs)
     pc.ensure_receiver()
     return pc.publish(document, images, blog_id=blog_id, title=title, mode=mode, plan=plan,
                       font=font, dwell_seconds=dwell_seconds)
 
 
-def main(argv: Iterable[str] | None = None) -> int:
-    import argparse
-
-    parser = argparse.ArgumentParser(prog="components.pc.publish", description="집 PC 크롬으로 편집기 확인·발행")
-    parser.add_argument("--check", action="store_true", help="PC 로그인·브라우저 상태만 확인")
-    parser.add_argument("--session-status", action="store_true", help="PC 세션 메타만")
-    parser.add_argument("--document", help="doc.json 경로")
-    parser.add_argument("--title", default="")
-    parser.add_argument("--mode", default="editor", choices=("editor", "draft", "publish", "schedule"))
-    parser.add_argument("--blog-id", default=None)
-    parser.add_argument("--token", default=None, help=f"PC 토큰(없으면 {TOKEN_ENV})")
-    parser.add_argument("--base-url", default=None)
-    args = parser.parse_args(list(argv) if argv is not None else None)
-    if args.session_status:
-        print(json.dumps(session_status_on_pc(args.token), ensure_ascii=False, indent=1))
-        return 0
-    if args.check:
-        print(json.dumps(check_pc(args.token, blog_id=args.blog_id or ""), ensure_ascii=False, indent=1))
-        return 0
-    if not args.document:
-        parser.error("--document 또는 --check 가 필요합니다")
-    document = json.loads(Path(args.document).read_text(encoding="utf-8"))
-    print(json.dumps(publish_on_pc(document, token=args.token, blog_id=args.blog_id or "",
-                                   title=args.title, mode=args.mode),
-                     ensure_ascii=False, indent=1))
-    return 0
-
-
 if __name__ == "__main__":  # pragma: no cover
-    raise SystemExit(main())
+    raise SystemExit("components.pc — from components.pc import publish_on_pc, check_pc")

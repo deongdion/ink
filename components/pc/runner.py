@@ -55,6 +55,7 @@ from ..publish import (
     PublishPlan,
 )
 from ..session import SessionError, SessionStore, check_session, cookie_summary, filter_allowed, has_all_login, storage_state_from_cookies
+from ..session import meta as session_meta
 
 STEALTH_ARGS = [
     "--disable-blink-features=AutomationControlled",
@@ -206,15 +207,26 @@ def _session_job(job: Mapping[str, Any]) -> dict[str, Any]:
         "sessionFile": str(store.path),
     }
     if summary["has_login"]:
-        try:
-            checked = check_session(state, path=str(store.path), timeout=10.0)
+        cached = session_meta.read_meta(store.path, (state or {}).get("cookies"))
+        if cached:
             result["checked"] = {
-                "loggedIn": checked["logged_in"],
-                "blogId": checked["blog_id"],
-                "nickName": checked["nick_name"],
+                "loggedIn": True,
+                "blogId": cached["blog_id"],
+                "nickName": cached["nick_name"],
+                "cached": True,
             }
-        except ComponentError as error:
-            result["checked"] = {"loggedIn": None, "error": str(error), "code": error.code}
+        else:
+            try:
+                checked = check_session(state, path=str(store.path), timeout=10.0)
+                result["checked"] = {
+                    "loggedIn": checked["logged_in"],
+                    "blogId": checked["blog_id"],
+                    "nickName": checked["nick_name"],
+                }
+                if checked["logged_in"] and checked["blog_id"]:
+                    session_meta.write_meta(store.path, state, checked["blog_id"], checked.get("nick_name"))
+            except ComponentError as error:
+                result["checked"] = {"loggedIn": None, "error": str(error), "code": error.code}
     return result
 
 

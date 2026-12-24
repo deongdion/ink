@@ -280,7 +280,7 @@ class BlockRegistry:
         return [name for name, entry in self._entries.items() if entry.name == name]
 
     def describe(self) -> list[dict[str, Any]]:
-        """``nbblog blocks`` 가 내는 목록."""
+        """블럭·프리셋 목록(이름·종류·설명)."""
         seen = set()
         out = []
         for entry in self._entries.values():

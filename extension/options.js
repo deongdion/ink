@@ -26,7 +26,7 @@
       return;
     }
     if (token.length < 32) {
-      setStatus("토큰이 너무 짧습니다 — nbblog session pair 로 만든 토큰을 붙여넣어 주세요", true);
+      setStatus("토큰이 너무 짧습니다 — components.session.pair() 로 만든 토큰을 붙여넣어 주세요", true);
       return;
     }
     chrome.storage.local.set({ receiverUrl: "http://127.0.0.1:8766", pairingToken: token }, () => {
@@ -39,7 +39,7 @@
   $("clear").addEventListener("click", () => {
     chrome.storage.local.remove(["pairingToken", "lastDelivery", "lastError"], () => {
       $("token").value = "";
-      $("token").placeholder = "nbblog session pair 로 만든 토큰을 붙여넣으세요";
+      $("token").placeholder = "components.session.pair() 로 만든 토큰을 붙여넣으세요";
       setStatus("토큰을 지웠습니다", false);
     });
   });

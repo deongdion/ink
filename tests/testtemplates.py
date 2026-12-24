@@ -46,7 +46,9 @@ def test_from_mapping_and_roundtrip() -> None:
 
 
 def test_save_and_load_by_name(tmp_path, monkeypatch) -> None:
-    monkeypatch.setenv("NB_TEMPLATES_DIR", str(tmp_path))
+    from components.content import templates as templates_module
+
+    monkeypatch.setattr(templates_module, "templates_dir", lambda: tmp_path)
     template = Template.from_mapping({"name": "custom_one", "blocks": ["text", "hashtags"]})
     path = template.save()
     assert path.parent == tmp_path
@@ -75,9 +77,10 @@ def test_missing_template_error() -> None:
         Template.load("없는템플릿")
 
 
-def test_templates_dir_env(monkeypatch, tmp_path) -> None:
-    monkeypatch.setenv("NB_TEMPLATES_DIR", str(tmp_path / "tpl"))
-    assert templates_dir() == tmp_path / "tpl"
+def test_templates_dir_default() -> None:
+    from pathlib import Path
+
+    assert templates_dir() == Path.home() / ".components" / "templates"
 
 
 def test_default_theme_fills_text_style() -> None:

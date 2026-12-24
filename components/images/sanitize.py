@@ -17,16 +17,14 @@
 이름·해상도·촬영시각은 **한 글 안에서 같은 기기·같은 촬영 세션**으로 묶는다
 (:func:`sanitize_post`). 사진마다 기종이 바뀌면 그 자체가 자동 생성의 흔적이다.
 
-CLI::
+    from components import sanitize
 
-    python3 -m components.images.sanitize --in a.png --out out/ --kind body
-    python3 -m components.images.sanitize --in thumb.png --out out/ --kind thumb --seed 7
+    sanitize.sanitize_file("a.png", "out/", kind="body")     # 한 장
+    sanitize.sanitize_post(["a.png", "b.png"], "out/")        # 한 글 묶음(첫 장 1:1 썸네일)
 """
 
 from __future__ import annotations
 
-import argparse
-import json
 import math
 import os
 import random
@@ -553,31 +551,6 @@ def count_exif(path: str | Path) -> int:
 
 
 # ---------------------------------------------------------------------------
-# CLI
+# 끝
 # ---------------------------------------------------------------------------
 
-
-def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="components.images.sanitize",
-                                     description="사진 지문·규격·메타 후처리")
-    parser.add_argument("--in", dest="sources", action="append", default=[],
-                        help="입력 사진(여러 번 줄 수 있다)")
-    parser.add_argument("--out", default=".", help="출력 폴더")
-    parser.add_argument("--kind", default="body", choices=("body", "thumb"))
-    parser.add_argument("--seed", type=int, default=None)
-    args = parser.parse_args(argv)
-    if not args.sources:
-        parser.error("--in 이 필요합니다")
-    rows = []
-    if args.kind == "thumb" or len(args.sources) == 1:
-        for index, src in enumerate(args.sources):
-            rows.append(sanitize_file(src, args.out, kind=args.kind,
-                                      seed=None if args.seed is None else args.seed + index).to_dict())
-    else:
-        rows = [item.to_dict() for item in sanitize_post(args.sources, args.out, seed=args.seed)]
-    print(json.dumps(rows, ensure_ascii=False, indent=1))
-    return 0
-
-
-if __name__ == "__main__":  # pragma: no cover
-    raise SystemExit(main())

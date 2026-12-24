@@ -28,7 +28,7 @@ def check_session(
     state = state if state is not None else store.load()
     if not state:
         raise SessionError(
-            "세션 파일이 없습니다 — 브라우저 확장으로 세션을 전달하거나 `nbblog session import` 로 넣어 주세요",
+            "세션 파일이 없습니다 — 브라우저 확장으로 세션을 전달하거나 `components.session.save()` 로 저장해 주세요",
             code=SESSION_MISSING,
         )
     cookies = store.cookies_for_playwright(state)

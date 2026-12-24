@@ -32,7 +32,7 @@ def test_empty_document_gets_components() -> None:
 
 
 def _write_session(path) -> None:
-    store = store_mod.SessionStore(path, allow_legacy=False)
+    store = store_mod.SessionStore(path)
     store.save(
         store_mod.storage_state_from_cookies(
             [store_mod._cookie("NID_AUT", "secret-aut"), store_mod._cookie("NID_SES", "secret-ses")]
@@ -55,6 +55,51 @@ def test_session_job_reports_meta_without_values(tmp_path, monkeypatch) -> None:
     assert result["expiresAt"] is None
     assert result["checked"]["loggedIn"] is True
     assert "secret-aut" not in json.dumps(result) and "secret-ses" not in json.dumps(result)
+
+
+def test_session_job_caches_blog_id_and_skips_second_http_check(tmp_path, monkeypatch) -> None:
+    path = tmp_path / "state.json"
+    _write_session(path)
+    calls: list[int] = []
+
+    def fake_check(state, **kw):
+        calls.append(1)
+        return {"logged_in": True, "blog_id": "myblog", "nick_name": "나", "http_status": 200}
+
+    monkeypatch.setattr(pc_runner, "check_session", fake_check)
+    first = pc_runner.run_job({"mode": "session", "session_file": str(path)})
+    assert first["checked"]["blogId"] == "myblog"
+    assert len(calls) == 1
+    second = pc_runner.run_job({"mode": "session", "session_file": str(path)})
+    assert second["checked"]["blogId"] == "myblog"
+    assert second["checked"].get("cached") is True
+    assert len(calls) == 1
+    meta_text = (tmp_path / "state.meta.json").read_text(encoding="utf-8")
+    assert "secret-aut" not in meta_text and "secret-ses" not in meta_text
+
+
+def test_session_job_cache_invalidated_when_cookies_change(tmp_path, monkeypatch) -> None:
+    path = tmp_path / "state.json"
+    _write_session(path)
+    calls: list[int] = []
+
+    def fake_check(state, **kw):
+        calls.append(1)
+        return {"logged_in": True, "blog_id": "myblog", "nick_name": "나", "http_status": 200}
+
+    monkeypatch.setattr(pc_runner, "check_session", fake_check)
+    pc_runner.run_job({"mode": "session", "session_file": str(path)})
+    assert len(calls) == 1
+    # 새 쿠키로 다시 저장 → 캐시는 무효라 다시 확인한다
+    store = store_mod.SessionStore(path)
+    store.save(
+        store_mod.storage_state_from_cookies(
+            [store_mod._cookie("NID_AUT", "new-aut"), store_mod._cookie("NID_SES", "new-ses")]
+        )
+    )
+    assert not (tmp_path / "state.meta.json").exists()
+    pc_runner.run_job({"mode": "session", "session_file": str(path)})
+    assert len(calls) == 2
 
 
 def test_session_job_missing_file_is_not_found(tmp_path) -> None:
