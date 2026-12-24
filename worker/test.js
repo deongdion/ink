@@ -539,6 +539,6 @@ test("GET /download — ink.zip 을 application/zip 첨부로 내려준다", asy
   const names = answer.buffer.toString("latin1");
   assert.match(names, /manifest\.json/);
   assert.match(names, /background\.js/);
-  assert.match(names, /options\.html/);
+  assert.match(names, /connect\.js/);
   assert.ok(!/README\.md/.test(names));
 });

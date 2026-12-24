@@ -53,7 +53,7 @@ python -m pytest -q                # 테스트 — 네트워크·브라우저 �
 
 ```
 관리자: POST /pair {user, device}  ──▶ 6자리 코드 (5분 TTL · 1회용)
-사용자: 확장 옵션에 주소 + 6자리 코드 입력  ──▶ POST /pair/claim
+사용자: 확장 팝업에 주소 + 6자리 코드 입력  ──▶ POST /pair/claim
         ──▶ 기기 토큰 발급 · chrome.storage.local 에 영구 저장
 확장: 쿠키가 바뀔 때마다/브라우저 시작 때  ──▶ PUT /session (Bearer 기기 토큰)
         ──▶ D1 sessions 에 AES-GCM 암호문 저장 (NID_AUT·NID_SES 필터)
@@ -75,7 +75,7 @@ curl -sS -X POST https://ink.bloub.app/pair \
 # → {"ok":true,"code":"123456","user":"...","device":"chrome","created":"...","expires":"..."}
 ```
 
-- 사용자는 확장 **옵션**(`options.html`)에서 수신기 주소 `https://ink.bloub.app` 와 6자리 코드를 넣고 **연결**을 누른다.
+- 사용자는 확장 팝업의 **연결 설정**에서 수신기 주소 `https://ink.bloub.app` 와 6자리 코드를 넣고 **연결**을 누른다.
   토큰은 자동 발급·저장되고 끝난다. (수동 토큰 붙여넣기는 "고급" 접힘으로 내려 있다.)
 - Python 쪽에서 원격 세션 읽기:
 
@@ -103,7 +103,7 @@ session.pair(reveal=True)   # 토큰 파일 생성(원문은 파일·반환값�
 session.serve()             # 127.0.0.1:8766 에만 바인딩 (Ctrl+C 까지)
 ```
 
-확장 옵션에서 주소를 `http://127.0.0.1:8766` 으로 바꾸고 **고급 → 기기 토큰**에 위 토큰을 붙여 넣는다.
+확장 팝업의 연결 설정에서 주소를 `http://127.0.0.1:8766` 으로 바꾸고 **토큰 직접 입력**에 위 토큰을 붙여 넣는다.
 확장은 `PUT /session` (옛 확장은 `POST /v1/session`, 둘 다 받는다)로 보내고,
 수신기는 `Host`(127.0.0.1/localhost)·`Origin`(chrome-extension)··`Bearer` 토큰·8KB 제한·`application/json`·
 허용 쿠키(NID_AUT·NID_SES 둘 다·만료 안 됨)를 확인해 원자적 0600(`state.json`)으로 저장한다.
@@ -384,7 +384,7 @@ components/
   images/       sanitize
   presets/      내장 템플릿 (review · info · place · simple)
   pc/           rpc · runner · publish
-extension/      MV3 확장 (manifest · background · popup · options · icons · README)
+extension/      MV3 확장 (manifest · background · popup · connect · avatar · icons · README)
 worker/         Cloudflare Worker + D1 (index.js · schema.sql · wrangler.toml · pack.py · public/ink.zip · README)
 examples/       콘텐츠·테마·템플릿·발행 예시
 tests/          pytest (test*.py) — 네트워크·브라우저 없이
@@ -403,7 +403,7 @@ tests/          pytest (test*.py) — 네트워크·브라우저 없이
 ```bash
 python -m pytest -q                       # Python 테스트 (네트워크·브라우저 없이)
 python -m components.editor.build --check # bridge.js 가 src 와 같은지
-node --check extension/background.js extension/options.js extension/popup.js components/editor/bridge.js
+node --check extension/background.js extension/connect.js extension/popup.js extension/press.js components/editor/bridge.js
 node --test worker/test.js                # Worker 단위 테스트 (Node 24 node:test + node:sqlite, 의존성 0)
 python worker/pack.py --check             # worker/public/ink.zip 이 최신인지
 ```

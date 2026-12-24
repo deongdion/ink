@@ -52,7 +52,7 @@ wrangler deploy               # https://ink.bloub.app
 
 ```
 1) 관리자:  POST /pair {user, device}          → 6자리 코드 (5분 TTL · 1회용)
-2) 사용자:  확장 옵션에 주소 https://ink.bloub.app + 6자리 코드 → 연결
+2) 사용자:  확장 팝업에 주소 https://ink.bloub.app + 6자리 코드 → 연결
             (확장이 POST /pair/claim 호출)      → 기기 토큰 발급·chrome.storage.local 에 영구 저장
 3) 확장:    쿠키가 바뀔 때/브라우저 시작 때 PUT /session (Bearer 기기 토큰)
 4) Python:  session.fetch("https://ink.bloub.app", token="<기기토큰>", blog=None) → GET /session
@@ -98,7 +98,7 @@ curl -sS -X POST https://ink.bloub.app/pair \
   -d '{"user":"deongdion","device":"chrome"}'
 # → {"ok":true,"code":"482913","user":"deongdion","device":"chrome","created":"...","expires":"..."}
 
-# 코드 사용 (확장 옵션의 "연결" 버튼이 하는 일 — 비인증)
+# 코드 사용 (확장 팝업의 "연결" 버튼이 하는 일 — 비인증)
 curl -sS -X POST https://ink.bloub.app/pair/claim \
   -H "Content-Type: application/json" -d '{"code":"482913"}'
 # → {"ok":true,"id":"9f2c...","user":"deongdion","device":"chrome","created":"...","token":"<기기토큰>"}
