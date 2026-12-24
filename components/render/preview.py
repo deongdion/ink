@@ -281,7 +281,7 @@ def page(
 <div class="page">
 <h1 style="font-size:30px;line-height:1.35;margin:0 0 28px">{esc(heading or "")}</h1>
 {body}
-<div class="note">nbcomponents 미리보기 · 테마 {esc(palette.name)} · 실제 발행 화면과 조금 다를 수 있어요.</div>
+<div class="note">ink 미리보기 · 테마 {esc(palette.name)} · 실제 발행 화면과 조금 다를 수 있어요.</div>
 </div>
 </body>
 </html>

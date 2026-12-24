@@ -1,4 +1,4 @@
-# nbcomponents
+# ink
 
 네이버 블로그 **스마트에디터 ONE 블럭 컴포넌트 · 템플릿 · 채우기 · 발행**을 위한
 **순수 Python 라이브러리**다. CLI 는 없다 — `import` 로 바로 쓴다.
@@ -177,8 +177,8 @@ session.save("NID_AUT=...; NID_SES=...")  # 쿠키 문자열 · 목록 · state 
 session.clear()                           # 세션 파일 + id 캐시 삭제
 ```
 
-기본 세션 파일: Windows `%LOCALAPPDATA%\nbcomponents\state.json`,
-그 밖 `~/.config/nbcomponents/state.json`. `NB_SESSION_FILE` 또는 `session=` 로 바꾼다.
+기본 세션 파일: Windows `%LOCALAPPDATA%\ink\state.json`,
+그 밖 `~/.config/ink/state.json`. `NB_SESSION_FILE` 또는 `session=` 로 바꾼다.
 수신기 포트·토큰 파일은 `session.serve(port=..., session=..., token=...)`,
 `session.pair(token=...)` 인자로 바꾼다.
 

@@ -8,8 +8,8 @@ fallbacks exist:
 
 Default session file:
 
-* Windows: ``%LOCALAPPDATA%\\nbcomponents\\state.json``
-* Unix:    ``~/.config/nbcomponents/state.json``
+* Windows: ``%LOCALAPPDATA%\\ink\\state.json``
+* Unix:    ``~/.config/ink/state.json``
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ URL = "https://pc.rockp.in"
 ROOT = "blogauto"
 PORT = 8766
 
-DIR = "nbcomponents"
+DIR = "ink"
 STATE = "state.json"
 META = "meta.json"
 PAIR = "token"

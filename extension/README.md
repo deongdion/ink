@@ -1,7 +1,7 @@
-# nbcomponents 네이버 세션 전달 (브라우저 확장, MV3)
+# ink 네이버 세션 전달 (브라우저 확장, MV3)
 
 브라우저에 로그인된 네이버 블로그 세션에서 **`NID_AUT`·`NID_SES` 두 쿠키만** 읽어, 이 PC의
-`nbcomponents` loopback 수신기(`http://127.0.0.1:8766/v1/session`)로 전달합니다.
+`ink` loopback 수신기(`http://127.0.0.1:8766/v1/session`)로 전달합니다.
 쿠키 값은 어디에도 저장·표시·기록하지 않고, 이 PC 밖으로 나가지 않습니다.
 
 ## 권한 (최소)
@@ -21,7 +21,7 @@
 1. PC에서 페어링 토큰을 만든다 — **토큰 원문은 파일에만** 있다.
    ```python
    from components import session
-   session.pair()          # 토큰 파일: %LOCALAPPDATA%\nbcomponents\receivertoken (Unix ~/.config/nbcomponents/receivertoken)
+   session.pair()          # 토큰 파일: %LOCALAPPDATA%\ink\token (Unix ~/.config/ink/token)
    ```
 2. PC에서 수신기를 띄운다(또는 PC 발행/확인 때 자동 기동).
    ```python

@@ -40,14 +40,14 @@ HEADER = """/**
  */
 (function () {
   'use strict';
-  var VERSION = 'nbversion';
+  var VERSION = 'version';
 """
 
 FOOTER = "})();\n"
 
 
 def assemble() -> str:
-    parts = [HEADER.replace("nbversion", VERSION)]
+    parts = [HEADER.replace("version", VERSION)]
     for name in MODULES:
         path = SRC / name
         text = path.read_text(encoding="utf-8").rstrip("\n")
