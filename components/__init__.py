@@ -7,8 +7,8 @@
     blog = Blog()                            # 세션 파일을 자동으로 읽고 id 도 세션에서 감지
     blog.post("review", {"title": "제목", "texts": ["본문"]}, mode="draft")
 
-세션 파일 기본 위치: Windows ``%LOCALAPPDATA%\\nbcomponents\\state.json``,
-그 밖 ``~/.config/nbcomponents/state.json``. 브라우저 확장이 같은 PC의
+세션 파일 기본 위치: Windows ``%LOCALAPPDATA%\\ink\\state.json``,
+그 밖 ``~/.config/ink/state.json``. 브라우저 확장이 같은 PC의
 loopback 수신기(127.0.0.1:8766)로 ``NID_AUT``·``NID_SES`` 두 쿠키만 전달한다.
 """
 

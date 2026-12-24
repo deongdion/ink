@@ -37,7 +37,7 @@ from .store import (
     wrap,
 )
 
-LOGGER = logging.getLogger("nbcomponents.receiver")
+LOGGER = logging.getLogger("ink.receiver")
 SERVICE = "receiver"
 SCHEMA = 1
 BODY = 8192

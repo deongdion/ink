@@ -37,7 +37,7 @@ def fingerprint(cookies: Iterable[Mapping[str, Any]] | Mapping[str, Any] | None)
         if isinstance(cookie, Mapping) and cookie.get("name") and cookie.get("value")
     )
     digest = hashlib.sha256()
-    digest.update(b"nbcomponents-session-v1\0")
+    digest.update(b"ink-session-v1\0")
     digest.update("\n".join(pairs).encode("utf-8"))
     return digest.hexdigest()
 

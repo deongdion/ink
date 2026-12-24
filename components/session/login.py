@@ -20,7 +20,7 @@ def playwright():
         from playwright.sync_api import sync_playwright
     except ImportError as error:  # pragma: no cover - 선택 의존성
         raise Error(
-            "playwright 가 설치돼 있지 않습니다 — `pip install 'nbcomponents[publish]'` 뒤 "
+            "playwright 가 설치돼 있지 않습니다 — `pip install 'ink[publish]'` 뒤 "
             "`playwright install chromium` 을 실행하세요.",
             code=UNINSTALLED,
         ) from error

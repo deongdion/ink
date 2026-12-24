@@ -3,7 +3,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "nbcomponents"
+name = "ink"
 version = "0.3.0"
 description = "네이버 블로그 스마트에디터 ONE 블럭 컴포넌트 · 템플릿 · 채우기 · 발행 Python 라이브러리 (확장 세션 전달 포함)"
 readme = "README.md"

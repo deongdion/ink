@@ -155,7 +155,7 @@ class Publisher:
             from playwright.sync_api import sync_playwright
         except ImportError as error:  # pragma: no cover - 선택 의존성
             raise Missing(
-                "playwright 가 필요합니다 — `pip install 'nbcomponents[publish]'` 뒤 "
+                "playwright 가 필요합니다 — `pip install 'ink[publish]'` 뒤 "
                 "`playwright install chromium`",
                 code="uninstalled",
             ) from error

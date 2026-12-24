@@ -3,12 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>nbcomponents 세션 전달 — 옵션</title>
+  <title>ink 세션 전달 — 옵션</title>
   <link rel="stylesheet" href="popup.css">
 </head>
 <body class="options">
   <h1>네이버 세션 전달 — 옵션</h1>
-  <p class="lead">이 확장은 NID_AUT·NID_SES 두 쿠키만 읽어, 이 PC의 nbcomponents 수신기로만 전달합니다.</p>
+  <p class="lead">이 확장은 NID_AUT·NID_SES 두 쿠키만 읽어, 이 PC의 ink 수신기로만 전달합니다.</p>
 
   <div class="card">
     <label for="receiver">수신기 주소 (이 PC의 loopback 고정)</label>
@@ -16,7 +16,7 @@
 
     <label for="token">페어링 토큰</label>
     <input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="components.session.pair() 로 만든 토큰을 붙여넣으세요">
-    <p class="hint">토큰은 이 PC의 <code>receivertoken</code> 파일에 있습니다. 원문은 이 화면에 저장된 뒤 다시 보여주지 않습니다.</p>
+    <p class="hint">토큰은 이 PC의 <code>token</code> 파일에 있습니다. 원문은 이 화면에 저장된 뒤 다시 보여주지 않습니다.</p>
 
     <div class="row">
       <button id="save" class="primary" type="button">저장</button>

@@ -44,7 +44,7 @@ from ..errors import Fault
 
 NAME = re.compile(r"^[a-z][a-z0-9]{1,40}$")
 FIELD = re.compile(r"\{([a-zA-Z_][a-zA-Z0-9_.]*)\}")
-ESCAPE = "\x00nbopen\x00"
+ESCAPE = "\x00open\x00"
 
 
 class Error(Fault, ValueError):

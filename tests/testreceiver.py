@@ -35,7 +35,7 @@ def payload(now: float | None = None, **overrides: object) -> dict:
 
 @pytest.fixture()
 def server(tmp_path: Path):
-    path = tmp_path / "receivertoken"
+    path = tmp_path / "token"
     session = tmp_path / "session" / "state.json"
     token = receiver.rotate(path)
     srv = receiver.make(0, session=session, token=path)

@@ -80,7 +80,7 @@ def testplatform(monkeypatch) -> None:
     assert path.name == "state.json"
     assert path == config.home() / "state.json"
     if sys.platform != "win32":
-        assert "nbcomponents" in str(path)
+        assert "ink" in str(path)
 
 
 def testvalue() -> None:
@@ -239,7 +239,7 @@ def testmeta(tmp_path) -> None:
 
 
 def testservice(tmp_path) -> None:
-    token = tmp_path / "receivertoken"
+    token = tmp_path / "token"
     first = session.pair(token)
     assert first["path"] == str(token)
     assert first["created"] is True and first["rotated"] is False

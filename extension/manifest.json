@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "nbcomponents 네이버 세션 전달",
+  "name": "ink 네이버 세션 전달",
   "version": "0.1.0",
-  "description": "로그인된 네이버 블로그 세션(NID_AUT, NID_SES)을 이 PC의 nbcomponents 수신기로만 전달합니다.",
+  "description": "로그인된 네이버 블로그 세션(NID_AUT, NID_SES)을 이 PC의 ink 수신기로만 전달합니다.",
   "permissions": ["cookies", "storage"],
   "host_permissions": [
     "https://*.naver.com/*",
