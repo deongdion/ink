@@ -166,7 +166,7 @@ class NaverBlogPublisher:
         if not state:
             raise NotConfigured(
                 "네이버 로그인 세션이 없습니다 — 브라우저 확장으로 세션을 전달하거나 "
-                "`nbblog session import` 로 storage_state.json 을 만들어 주세요",
+                "`components.session.save()` 로 storage_state.json 을 만들어 주세요",
                 code="SESSION_MISSING",
             )
         self._play = sync_playwright().start()
@@ -460,7 +460,7 @@ def publish_document(
     title: str = "",
     dwell_seconds: int = 0,
 ) -> PublishResult:
-    """한 번에 발행 — CLI 가 부르는 함수."""
+    """한 번에 발행 — 편집기 열기부터 사진·문서·발행까지."""
     with NaverBlogPublisher(
         blog_id,
         storage_state=storage_state,

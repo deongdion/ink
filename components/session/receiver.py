@@ -322,7 +322,7 @@ class ReceiverHandler(BaseHTTPRequestHandler):
             self._error(error)
             return
 
-        store = SessionStore(self.server.session_path, allow_legacy=False)
+        store = SessionStore(self.server.session_path)
         try:
             saved = store.save(state)
         except SessionError as error:
@@ -343,7 +343,7 @@ class ReceiverHandler(BaseHTTPRequestHandler):
 
 
 def make_server(
-    port: int | None = None,
+    port: int = config.DEFAULT_RECEIVER_PORT,
     *,
     session_path: str | Path | None = None,
     token_file: str | Path | None = None,
@@ -352,7 +352,7 @@ def make_server(
     """수신기 서버를 만든다(아직 돌리지 않음). 토큰이 없으면 만든다."""
     ensure_token(token_file)
     return ReceiverServer(
-        config.receiver_port() if port is None else int(port),
+        int(port),
         session_path=session_path,
         token_file=token_file,
         expected_origin=expected_origin,
@@ -365,8 +365,9 @@ def serve(
     session_path: str | Path | None = None,
     token_file: str | Path | None = None,
 ) -> int:
-    """수신기를 이 프로세스에서 계속 돌린다(``nbblog session serve``)."""
-    server = make_server(port, session_path=session_path, token_file=token_file)
+    """수신기를 이 프로세스에서 계속 돌린다(``components.session.serve()``)."""
+    server = make_server(config.DEFAULT_RECEIVER_PORT if port is None else int(port),
+                         session_path=session_path, token_file=token_file)
     info = {
         "ok": True,
         "service": SERVICE,

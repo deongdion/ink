@@ -5,12 +5,12 @@
 발행만 지원 님 집 PC의 진짜 크롬**에서 하게 한다 — 접속 IP가 KT/SKT/LG 가정집 대역이 된다.
 
 이 모듈은 PC 에이전트(``/health``·``/fs/*``·``/exec``·``/http``)를
-부르는 얇은 클라이언트다. 토큰은 **인자나 환경변수**(``PC_AGENT_TOKEN``)로만 받는다 —
-저장소에 적지 않는다.
+부르는 얇은 클라이언트다. 토큰은 ``token=`` 인자로 받고, 비우면
+``PC_AGENT_TOKEN`` 환경변수를 본다 — 저장소에 적지 않는다.
 
-    from components.pc.rpc import PcAgent
+    from components.pc import PcAgent
 
-    pc = PcAgent(token=os.environ["PC_AGENT_TOKEN"])
+    pc = PcAgent(token="…")
     pc.health()["platform"]
     pc.run_python("print('hello')")
 """
@@ -18,7 +18,6 @@
 from __future__ import annotations
 
 import json
-import os
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -29,8 +28,8 @@ from typing import Any, Mapping
 from .. import config
 from ..errors import PC_AGENT_UNREACHABLE, ComponentError
 
-DEFAULT_BASE = config.DEFAULT_PC_AGENT_BASE
-TOKEN_ENV = config.ENV_PC_AGENT_TOKEN
+DEFAULT_BASE = config.DEFAULT_PC_URL
+TOKEN_ENV = config.ENV_PC_TOKEN
 #: Cloudflare 가 파이썬 기본 UA 를 막는다(1010) — 브라우저 UA 를 붙인다.
 USER_AGENT = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
               "(KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36")
@@ -53,11 +52,10 @@ class PcAgent:
     user_agent: str = USER_AGENT
 
     def __post_init__(self) -> None:
-        settings = config.settings()
-        self.token = (self.token or settings.pc_agent_token or "").strip() or None
+        self.token = config.pc_token(self.token) or None
         if not self.token:
             raise PcAgentError(f"PC 에이전트 토큰이 없습니다 — 인자나 환경변수 {TOKEN_ENV} 로 넘겨 주세요")
-        self.base_url = (self.base_url or settings.pc_agent_base or DEFAULT_BASE).rstrip("/")
+        self.base_url = (self.base_url or DEFAULT_BASE).rstrip("/")
 
     # -- 공통 --------------------------------------------------------------
     def _headers(self, extra: Mapping[str, str] | None = None) -> dict[str, str]:

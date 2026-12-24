@@ -26,7 +26,6 @@
 from __future__ import annotations
 
 import json
-import os
 from dataclasses import dataclass, field
 from importlib import resources
 from pathlib import Path
@@ -36,7 +35,6 @@ from . import blocks
 from .registry import BlockRegistry, default_registry
 from ..errors import ComponentError
 
-ENV_DIR = "NB_TEMPLATES_DIR"
 TEMPLATE_DIR_NAME = ".components/templates"
 BUILTIN_PACKAGE = "components.presets"
 
@@ -233,9 +231,8 @@ class Template:
 
 
 def templates_dir() -> Path:
-    """사용자 템플릿 폴더 — ``NB_TEMPLATES_DIR`` 또는 ``~/.components/templates``."""
-    env = os.environ.get(ENV_DIR)
-    return Path(env).expanduser() if env else Path.home() / TEMPLATE_DIR_NAME
+    """사용자 템플릿 폴더 — ``~/.components/templates``."""
+    return Path.home() / TEMPLATE_DIR_NAME
 
 
 def _read_builtin(name: str) -> Template:

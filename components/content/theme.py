@@ -14,14 +14,13 @@
     표          테두리 #e5e5e5 · 머리글 배경 #f2f2f2 · 머리글 #000000 · 셀 #333333
 
 브랜딩은 **이미 쓰는 블로그 글의 모양을 옮겨** 맞춘다 — 폰트·제목/소제목/본문 크기와
-색·강조 하이라이트·표 머리글/테두리 색·인용구/구분선 모양을 ``theme.yaml`` 에 적으면 된다
-(맞추는 순서는 ``PICKLE.md`` 의 '내 브랜딩 맞추기').
+색·강조 하이라이트·표 머리글/테두리 색·인용구/구분선 모양을 ``theme.yaml`` 에 적으면 된다.
 
 바꾸는 길은 셋이다 — 무엇이든 같은 결과가 된다.
 
 * Python: ``Theme(font_family="nanumgothic", body_size="fs15")``
 * 파일:   ``Theme.load("theme.yaml")`` (YAML/JSON)
-* CLI:    ``--theme classic`` · ``--theme theme.yaml`` · ``--theme-override body_size=fs15``
+* 이름:   ``Theme.load("classic")`` · ``load_theme("classic", {"body_size": "fs15"})``
 
 테마는 **채우기 전에** 템플릿의 ``textStyle`` 로 들어가고(소제목·본문 크기),
 **채운 뒤에** ``apply()`` 로 색·표·정렬을 입힌다. 문서 모델에 없는 값(표 테두리
@@ -345,7 +344,7 @@ PRESETS: dict[str, dict[str, Any]] = {
 }
 
 def load_theme(source: Any = None, overrides: Mapping[str, Any] | None = None) -> Theme:
-    """테마 하나 불러오고 ``overrides`` 를 덮어쓴다(CLI 의 ``--theme-override``)."""
+    """테마 하나 불러오고 ``overrides`` 를 덮어쓴다."""
     theme = Theme.load(source)
     if overrides:
         values = theme.to_dict()
@@ -359,7 +358,7 @@ def parse_override(items: list[str] | None) -> dict[str, Any]:
     out: dict[str, Any] = {}
     for item in items or []:
         if "=" not in item:
-            raise ThemeError(f"--theme-override 는 key=value 꼴입니다: {item!r}")
+            raise ThemeError(f"테마 덮어쓰기는 key=value 꼴입니다: {item!r}")
         key, value = item.split("=", 1)
         out[key.strip()] = value.strip()
     return out

@@ -148,7 +148,7 @@ async function deliverSession(reason) {
     await setBadge(true);
     return { ok: true, ...delivery };
   } catch (e) {
-    return saveError("RECEIVER_UNREACHABLE", "로컬 수신기에 닿지 못했습니다 — 이 PC에서 `nbblog session serve` 가 떠 있는지 확인해 주세요.");
+    return saveError("RECEIVER_UNREACHABLE", "로컬 수신기에 닿지 못했습니다 — 이 PC에서 components.session.serve() 가 떠 있는지 확인해 주세요.");
   }
 }
 

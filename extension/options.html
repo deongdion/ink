@@ -32,7 +32,7 @@
     <input id="receiver" type="text" value="http://127.0.0.1:8766" disabled>
 
     <label for="token">페어링 토큰</label>
-    <input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="nbblog session pair 로 만든 토큰을 붙여넣으세요">
+    <input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="components.session.pair() 로 만든 토큰을 붙여넣으세요">
     <p class="hint">토큰은 이 PC의 <code>receiver-token</code> 파일에 있습니다. 원문은 이 화면에 저장된 뒤 다시 보여주지 않습니다.</p>
 
     <div class="row">
@@ -45,8 +45,8 @@
   <div class="card">
     <p style="margin-top:0"><strong>처음 한 번만 하면 됩니다.</strong></p>
     <ol>
-      <li>PC에서 <code>nbblog session pair</code> 실행 → 토큰 파일이 생깁니다.</li>
-      <li>PC에서 <code>nbblog session serve</code> 실행(또는 PC 발행 시 자동 기동).</li>
+      <li>PC에서 <code>from components import session; session.pair()</code> 실행 → 토큰 파일이 생깁니다.</li>
+      <li>PC에서 <code>session.serve()</code> 실행(또는 PC 발행 시 자동 기동).</li>
       <li>이 화면에 토큰을 붙여넣고 저장.</li>
       <li>브라우저에서 네이버에 평소처럼 로그인하면 쿠키가 바뀔 때 자동으로 전달됩니다.</li>
     </ol>

@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "nbcomponents"
-version = "0.2.0"
-description = "네이버 블로그 스마트에디터 ONE 블럭 컴포넌트 · 템플릿 · 채우기 · 발행 + 브라우저 확장 세션 전달"
+version = "0.3.0"
+description = "네이버 블로그 스마트에디터 ONE 블럭 컴포넌트 · 템플릿 · 채우기 · 발행 Python 라이브러리 (확장 세션 전달 포함)"
 readme = "README.md"
 requires-python = ">=3.12"
 license = { text = "MIT" }
@@ -28,9 +28,6 @@ publish = ["playwright>=1.40"]
 images = ["Pillow>=10", "piexif>=1.1", "numpy>=1.26"]
 # 개발
 dev = ["pytest>=8", "playwright>=1.40", "Pillow>=10", "piexif>=1.1", "numpy>=1.26"]
-
-[project.scripts]
-nbblog = "components.cli.main:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["components"]

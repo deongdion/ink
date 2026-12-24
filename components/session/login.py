@@ -35,7 +35,7 @@ def login_interactive(
     login_url: str = LOGIN_URL,
 ) -> Path:
     """브라우저를 열어 사람이 로그인하게 하고, 끝나면 세션을 저장한다."""
-    store = SessionStore(path, allow_legacy=False)
+    store = SessionStore(path)
     with _playwright() as play:
         browser = play.chromium.launch(headless=headless)
         context = browser.new_context()
@@ -54,7 +54,7 @@ def login_interactive(
                     return target
                 page.wait_for_timeout(1000)
             raise SessionError(
-                f"{timeout}초 안에 로그인이 끝나지 않았습니다. --timeout 을 늘리거나 브라우저 확장으로 세션을 전달하세요.",
+                f"{timeout}초 안에 로그인이 끝나지 않았습니다. timeout 을 늘리거나 브라우저 확장으로 세션을 전달하세요.",
                 exit_code=1,
             )
         finally:
