@@ -96,7 +96,7 @@ DEVICES: tuple[Device, ...] = (
 )
 
 
-def pickdevice(rng: random.Random | None = None) -> Device:
+def pick(rng: random.Random | None = None) -> Device:
     """한 글에 쓸 기기 하나 — 휴대폰이 조금 더 자주 나온다."""
     rng = rng or random.Random()
     phones = [d for d in DEVICES if d.make.lower() in ("apple", "samsung", "google")]
@@ -104,7 +104,7 @@ def pickdevice(rng: random.Random | None = None) -> Device:
     return rng.choice(pool)
 
 
-def naturalname(device: Device, when: datetime, rng: random.Random | None = None) -> str:
+def label(device: Device, when: datetime, rng: random.Random | None = None) -> str:
     """촬영 파일명 — ``IMG4821.jpg`` · ``20261210132411.jpg`` · ``DSC03912.jpg``.
 
     기기마다 쓰는 규칙이 다르므로 같은 글 안에서는 기기 하나로 통일한다.
@@ -119,7 +119,7 @@ def naturalname(device: Device, when: datetime, rng: random.Random | None = None
     )
 
 
-def sessiontime(rng: random.Random | None = None, *, now: datetime | None = None,
+def clock(rng: random.Random | None = None, *, now: datetime | None = None,
                  days: tuple[int, int] = (1, 7)) -> datetime:
     """최근 1~7일 안의 촬영 시각 — 분·초까지 흩뜨린다."""
     rng = rng or random.Random()
@@ -140,12 +140,12 @@ def rational(value: int, denominator: int = 1) -> tuple[int, int]:
     return (int(value), int(denominator))
 
 
-def cameraexif(device: Device, when: datetime, rng: random.Random | None = None,
+def camera(device: Device, when: datetime, rng: random.Random | None = None,
                 *, software: str | None = None) -> bytes:
     """실제 카메라가 쓰는 태그만 — GPS 는 넣지 않는다."""
     rng = rng or random.Random()
     stamp = when.strftime("%Y:%m:%d %H:%M:%S")
-    exififd = {
+    meta = {
         "DateTimeOriginal": stamp,
         "DateTimeDigitized": stamp,
         "ExposureTime": rational(1, rng.choice(device.exposure)[1]),
@@ -173,19 +173,19 @@ def cameraexif(device: Device, when: datetime, rng: random.Random | None = None,
         exif: dict[int, Any] = {
             piexif.ExifIFD.DateTimeOriginal: stamp.encode(),
             piexif.ExifIFD.DateTimeDigitized: stamp.encode(),
-            piexif.ExifIFD.ExposureTime: exififd["ExposureTime"],
-            piexif.ExifIFD.FNumber: exififd["FNumber"],
-            piexif.ExifIFD.ISOSpeedRatings: exififd["ISOSpeedRatings"],
-            piexif.ExifIFD.FocalLength: exififd["FocalLength"],
+            piexif.ExifIFD.ExposureTime: meta["ExposureTime"],
+            piexif.ExifIFD.FNumber: meta["FNumber"],
+            piexif.ExifIFD.ISOSpeedRatings: meta["ISOSpeedRatings"],
+            piexif.ExifIFD.FocalLength: meta["FocalLength"],
             piexif.ExifIFD.LensModel: device.lens.encode(),
             piexif.ExifIFD.ExifVersion: b"0231",
             piexif.ExifIFD.ColorSpace: 1,
         }
         return piexif.dump({"0th": zeroth, "Exif": exif, "1st": {}, "GPS": {}})
-    return exifbytes(device, stamp, exififd)
+    return raw(device, stamp, meta)
 
 
-def exifbytes(device: Device, stamp: str, values: Mapping[str, Any]) -> bytes:
+def raw(device: Device, stamp: str, values: Mapping[str, Any]) -> bytes:
     """piexif 없이 만드는 최소 TIFF/EXIF (APP1 본문).
 
     태그: Make(0x010F)·Model(0x0110)·Orientation(0x0112)·DateTime(0x0132)·
@@ -198,7 +198,7 @@ def exifbytes(device: Device, stamp: str, values: Mapping[str, Any]) -> bytes:
         (0x0112, 3, 1, struct.pack("<H", 1)),
         (0x0132, 2, 20, stamp.encode() + b"\x00"),
     ]
-    entriese: list[tuple[int, int, int, bytes]] = [
+    entries: list[tuple[int, int, int, bytes]] = [
         (0x9003, 2, 20, stamp.encode() + b"\x00"),
         (0x829A, 5, 1, struct.pack("<II", *values["ExposureTime"])),
         (0x829D, 5, 1, struct.pack("<II", *values["FNumber"])),
@@ -206,28 +206,28 @@ def exifbytes(device: Device, stamp: str, values: Mapping[str, Any]) -> bytes:
         (0x920A, 5, 1, struct.pack("<II", *values["FocalLength"])),
         (0xA434, 2, len(device.lens) + 1, device.lens.encode() + b"\x00"),
     ]
-    return tiffwithifds(entries0, entriese)
+    return tiff(entries0, entries)
 
 
-def ifdsize(entries: list[tuple[int, int, int, bytes]]) -> int:
+def ifd(entries: list[tuple[int, int, int, bytes]]) -> int:
     return 2 + 12 * len(entries) + 4
 
 
-def ifddatasize(entries: list[tuple[int, int, int, bytes]]) -> int:
+def span(entries: list[tuple[int, int, int, bytes]]) -> int:
     """4바이트를 넘는 값을 IFD 뒤에 붙일 때의 길이(짝수 맞춤 포함)."""
     total = 0
-    for tagcode, typecode, countval, data in entries:
+    for code, type, tally, data in entries:
         if len(data) > 4:
             total += len(data) + (len(data) % 2)
     return total
 
 
-def emitifd(entries: list[tuple[int, int, int, bytes]], *, start: int,
-              datastart: int) -> bytes:
+def emit(entries: list[tuple[int, int, int, bytes]], *, start: int,
+              base: int) -> bytes:
     """한 IFD 를 ``start`` 위치에 놓을 때의 바이트(값은 datastart 부터 이어 붙인다)."""
     out = struct.pack("<H", len(entries))
     extra = b""
-    cursor = datastart
+    cursor = base
     for tag, typ, count, data in entries:
         if len(data) > 4:
             out += struct.pack("<HHI", tag, typ, count) + struct.pack("<I", cursor)
@@ -242,25 +242,25 @@ def emitifd(entries: list[tuple[int, int, int, bytes]], *, start: int,
     return out + extra
 
 
-def tiffwithifds(zeroth: list[tuple[int, int, int, bytes]],
+def tiff(zeroth: list[tuple[int, int, int, bytes]],
                     exif: list[tuple[int, int, int, bytes]]) -> bytes:
     """작은 TIFF 작성기 — 0th IFD 안에 Exif IFD 포인터를 넣는다."""
     zeroth = sorted(zeroth, key=lambda item: item[0])
     exif = sorted(exif, key=lambda item: item[0])
     # Exif IFD 위치를 먼저 계산하고 포인터를 0th IFD 에 끼워 넣는다
-    zerothafter = sorted(zeroth + [(0x8769, 4, 1, b"\x00\x00\x00\x00")], key=lambda item: item[0])
-    ifd0start = 8
-    ifd0data = ifd0start + ifdsize(zerothafter)
-    ifd0datasize = ifddatasize(zerothafter)
-    exifstart = ifd0data + ifd0datasize
-    exifdata = exifstart + ifdsize(exif)
-    pointer = struct.pack("<I", exifstart)
-    zerothfinal = [(tag, typ, count, pointer if tag == 0x8769 else data)
-                    for tag, typ, count, data in zerothafter]
-    header = b"II\x2a\x00" + struct.pack("<I", ifd0start)
+    ordered = sorted(zeroth + [(0x8769, 4, 1, b"\x00\x00\x00\x00")], key=lambda item: item[0])
+    first = 8
+    begin = first + ifd(ordered)
+    spread = span(ordered)
+    start = begin + spread
+    stop = start + ifd(exif)
+    pointer = struct.pack("<I", start)
+    patched = [(tag, typ, count, pointer if tag == 0x8769 else data)
+                    for tag, typ, count, data in ordered]
+    header = b"II\x2a\x00" + struct.pack("<I", first)
     return (header
-            + emitifd(zerothfinal, start=ifd0start, datastart=ifd0data)
-            + emitifd(exif, start=exifstart, datastart=exifdata))
+            + emit(patched, start=first, base=begin)
+            + emit(exif, start=start, base=stop))
 
 
 # ---------------------------------------------------------------------------
@@ -268,16 +268,16 @@ def tiffwithifds(zeroth: list[tuple[int, int, int, bytes]],
 # ---------------------------------------------------------------------------
 
 #: 본문 사진 비율 — 실제 카메라·휴대폰이 쓰는 값과 그 해상도
-BODYSIZES: dict[str, tuple[int, int]] = {
+SIZES: dict[str, tuple[int, int]] = {
     "4:3": (1200, 900),
     "16:9": (1280, 720),
     "3:2": (1200, 800),
     "4:5": (1080, 1350),
 }
-THUMBSIZES: tuple[tuple[int, int], ...] = ((1000, 1000), (1080, 1080), (1000, 1000))
+SMALLS: tuple[tuple[int, int], ...] = ((1000, 1000), (1080, 1080), (1000, 1000))
 
 
-def targetsize(kind: str = "body", rng: random.Random | None = None,
+def frame(kind: str = "body", rng: random.Random | None = None,
                 ratio: str | None = None) -> tuple[int, int]:
     """비율별 목표 크기 + 몇 픽셀 흔들기(같은 값이 반복되지 않게).
 
@@ -285,11 +285,11 @@ def targetsize(kind: str = "body", rng: random.Random | None = None,
     """
     rng = rng or random.Random()
     if kind == "thumb":
-        w, h = rng.choice(THUMBSIZES)
+        w, h = rng.choice(SMALLS)
         jitter = rng.randint(-8, 8)
         return max(320, w + jitter), max(320, h + jitter)
-    key = ratio or rng.choice(list(BODYSIZES))
-    w, h = BODYSIZES[key]
+    key = ratio or rng.choice(list(SIZES))
+    w, h = SIZES[key]
     return max(320, w + rng.randint(-12, 12)), max(320, h + rng.randint(-12, 12))
 
 
@@ -298,7 +298,7 @@ def targetsize(kind: str = "body", rng: random.Random | None = None,
 # ---------------------------------------------------------------------------
 
 
-def torgb(image: Image.Image) -> Image.Image:
+def rgb(image: Image.Image) -> Image.Image:
     if image.mode in ("RGBA", "LA", "P"):
         base = Image.new("RGB", image.size, (255, 255, 255))
         rgba = image.convert("RGBA")
@@ -307,7 +307,7 @@ def torgb(image: Image.Image) -> Image.Image:
     return image.convert("RGB")
 
 
-def microrotate(image: Image.Image, rng: random.Random) -> tuple[Image.Image, float]:
+def tilt(image: Image.Image, rng: random.Random) -> tuple[Image.Image, float]:
     """±0.2~0.7도 — expand 로 돌린 뒤 잘라 검은 모서리를 남기지 않는다."""
     angle = rng.uniform(0.2, 0.7) * rng.choice((-1, 1))
     w, h = image.size
@@ -320,7 +320,7 @@ def microrotate(image: Image.Image, rng: random.Random) -> tuple[Image.Image, fl
     return rotated.crop((left + inset, top + inset, left + w - inset, top + h - inset)), angle
 
 
-def edgecrop(image: Image.Image, rng: random.Random) -> Image.Image:
+def crop(image: Image.Image, rng: random.Random) -> Image.Image:
     w, h = image.size
     frac = rng.uniform(0.005, 0.012)
     dx = max(1, int(w * frac))
@@ -328,7 +328,7 @@ def edgecrop(image: Image.Image, rng: random.Random) -> Image.Image:
     return image.crop((dx, dy, w - dx, h - dy))
 
 
-def colorshift(image: Image.Image, rng: random.Random) -> Image.Image:
+def shift(image: Image.Image, rng: random.Random) -> Image.Image:
     out = image
     for enhancer, low, high in (
         (ImageEnhance.Brightness, 0.97, 1.03),
@@ -340,7 +340,7 @@ def colorshift(image: Image.Image, rng: random.Random) -> Image.Image:
     return out
 
 
-def gaussiannoise(image: Image.Image, rng: random.Random, sigma: float | None = None) -> Image.Image:
+def noise(image: Image.Image, rng: random.Random, sigma: float | None = None) -> Image.Image:
     sigma = sigma if sigma is not None else rng.uniform(1.5, 3.0)
     if np is not None:
         arr = np.asarray(image, dtype=np.float32)
@@ -348,18 +348,18 @@ def gaussiannoise(image: Image.Image, rng: random.Random, sigma: float | None = 
         arr = np.clip(arr + noise, 0, 255).astype(np.uint8)
         return Image.fromarray(arr, "RGB")
     # numpy 가 없으면 PIL 로 같은 효과(약한 blur + 차이)를 낸다
-    noiselayer = Image.effect_noise(image.size, sigma * 2.2).convert("L")
-    return Image.blend(image, Image.merge("RGB", (noiselayer, noiselayer, noiselayer)), 0.02)
+    layer = Image.effect_noise(image.size, sigma * 2.2).convert("L")
+    return Image.blend(image, Image.merge("RGB", (layer, layer, layer)), 0.02)
 
 
-def exifpayload(exif: bytes | None) -> bytes:
+def blob(exif: bytes | None) -> bytes:
     """Pillow ``save(exif=...)`` 에는 ``Exif\\0\\0`` 머리말이 붙은 것을 넘긴다."""
     if not exif:
         return b""
     return exif if exif.startswith(b"Exif\x00\x00") else b"Exif\x00\x00" + exif
 
 
-def jpegtwice(image: Image.Image, rng: random.Random, tmpdir: Path | None = None,
+def jpeg(image: Image.Image, rng: random.Random, tmpdir: Path | None = None,
                 exif: bytes | None = None) -> tuple[Image.Image, bytes, int, int]:
     """quality 86~94 로 한 번, 다시 88~94 로 한 번 — 격자·블록 흔적을 섞는다."""
     q1 = rng.randint(86, 94)
@@ -376,7 +376,7 @@ def jpegtwice(image: Image.Image, rng: random.Random, tmpdir: Path | None = None
         from io import BytesIO
         buf = BytesIO()
         first.save(buf, "JPEG", quality=q2, subsampling=subsampling, optimize=False,
-                   exif=exifpayload(exif))
+                   exif=blob(exif))
         return first, buf.getvalue(), q1, q2
     finally:
         tmp.unlink(missing_ok=True)
@@ -396,7 +396,7 @@ def cover(image: Image.Image, size: tuple[int, int]) -> Image.Image:
 
 
 @dataclass
-class SanitizedImage:
+class Result:
     """한 장 처리 결과 — 로그·검증에 그대로 남길 수 있는 값."""
 
     path: str
@@ -405,21 +405,21 @@ class SanitizedImage:
     height: int
     bytes: int
     device: str
-    takenat: str
+    taken: str
     quality: tuple[int, int]
     rotation: float
     crop: tuple[int, int]
-    noisesigma: float
-    exiftags: int
+    grain: float
+    tags: int
     extra: dict[str, Any] = field(default_factory=dict)
 
-    def todict(self) -> dict[str, Any]:
+    def dump(self) -> dict[str, Any]:
         return asdict(self)
 
 
-def sanitizefile(
+def clean(
     src: str | Path,
-    outdir: str | Path | None = None,
+    out: str | Path | None = None,
     *,
     kind: str = "body",
     seed: int | None = None,
@@ -429,37 +429,37 @@ def sanitizefile(
     ratio: str | None = None,
     name: str | None = None,
     quality: tuple[int, int] | None = None,
-    writeexif: bool = True,
-) -> SanitizedImage:
+    embed: bool = True,
+) -> Result:
     """사진 한 장을 지문 없이 다시 굽는다 → :class:`SanitizedImage`."""
     rng = rng or random.Random(seed)
     src = Path(src)
-    device = device or pickdevice(rng)
-    when = when or sessiontime(rng)
+    device = device or pick(rng)
+    when = when or clock(rng)
     with Image.open(src) as opened:
         opened.load()
-        image = torgb(opened)
+        image = rgb(opened)
     orig = image.size
-    rotated, angle = microrotate(image, rng)
-    cropped = edgecrop(rotated, rng)
-    size = targetsize(kind, rng, ratio)
+    rotated, angle = tilt(image, rng)
+    cropped = crop(rotated, rng)
+    size = frame(kind, rng, ratio)
     scaled = cover(cropped, size)
-    shifted = colorshift(scaled, rng)
+    shifted = shift(scaled, rng)
     sigma = rng.uniform(1.5, 3.0)
-    noisy = gaussiannoise(shifted, rng, sigma)
-    exif = cameraexif(device, when, rng, software=rng.choice((None, None, "Adobe Lightroom 13.2"))) if writeexif else None
-    tmpdir = Path(outdir) if outdir else src.parent
+    noisy = noise(shifted, rng, sigma)
+    exif = camera(device, when, rng, software=rng.choice((None, None, "Adobe Lightroom 13.2"))) if embed else None
+    tmpdir = Path(out) if out else src.parent
     tmpdir.mkdir(parents=True, exist_ok=True)
-    finalimage, data, q1, q2 = jpegtwice(noisy, rng, tmpdir=tmpdir, exif=exif)
+    final, data, q1, q2 = jpeg(noisy, rng, tmpdir=tmpdir, exif=exif)
     if quality:
         q1, q2 = quality
         from io import BytesIO
         buf = BytesIO()
-        finalimage.save(buf, "JPEG", quality=q2, subsampling=2, exif=exifpayload(exif))
+        final.save(buf, "JPEG", quality=q2, subsampling=2, exif=blob(exif))
         data = buf.getvalue()
-    folder = Path(outdir) if outdir else src.parent
+    folder = Path(out) if out else src.parent
     folder.mkdir(parents=True, exist_ok=True)
-    filename = name or naturalname(device, when, rng)
+    filename = name or label(device, when, rng)
     if not filename.lower().endswith((".jpg", ".jpeg")):
         filename += ".jpg"
     outpath = folder / filename
@@ -470,33 +470,33 @@ def sanitizefile(
         outpath = folder / f"{stem}{bump}{suffix}"
         bump += 1
     outpath.write_bytes(data)
-    tags = countexif(outpath)
-    return SanitizedImage(
+    tags = count(outpath)
+    return Result(
         path=str(outpath),
         name=outpath.name,
-        width=finalimage.size[0],
-        height=finalimage.size[1],
+        width=final.size[0],
+        height=final.size[1],
         bytes=len(data),
         device=f"{device.make} {device.model}",
-        takenat=when.strftime("%Y-%m-%d %H:%M:%S"),
+        taken=when.strftime("%Y-%m-%d %H:%M:%S"),
         quality=(q1, q2),
         rotation=round(angle, 2),
         crop=(orig[0] - cropped.size[0], orig[1] - cropped.size[1]),
-        noisesigma=round(sigma, 2),
-        exiftags=tags,
-        extra={"source": str(src), "sourcesize": list(orig), "ratio": ratio or ""},
+        grain=round(sigma, 2),
+        tags=tags,
+        extra={"source": str(src), "size": list(orig), "ratio": ratio or ""},
     )
 
 
-def sanitizepost(
+def batch(
     items: Sequence[str | Path | Mapping[str, Any]],
-    outdir: str | Path,
+    out: str | Path,
     *,
-    thumbindex: int = 0,
+    thumb: int = 0,
     seed: int | None = None,
     ratios: Sequence[str] | None = None,
     kinds: Sequence[str] | None = None,
-) -> list[SanitizedImage]:
+) -> list[Result]:
     """한 글의 사진 묶음 — **같은 기기·같은 촬영 세션**으로 이름·EXIF·시각을 맞춘다.
 
     ``items`` 는 경로 목록이거나 ``{"path": ..., "kind": ...}`` 목록이다.
@@ -505,36 +505,36 @@ def sanitizepost(
     if isinstance(items, (str, Path)):  # 실수로 한 장만 넘겼을 때
         items = [items]
     rng = random.Random(seed)
-    device = pickdevice(rng)
-    basetime = sessiontime(rng)
-    ratiopool = list(ratios) if ratios else list(BODYSIZES)
-    rng.shuffle(ratiopool)
-    outdir = Path(outdir)
-    outdir.mkdir(parents=True, exist_ok=True)
-    results: list[SanitizedImage] = []
-    stamp = basetime
+    device = pick(rng)
+    origin = clock(rng)
+    pool = list(ratios) if ratios else list(SIZES)
+    rng.shuffle(pool)
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    results: list[Result] = []
+    stamp = origin
     for index, item in enumerate(items):
         if isinstance(item, Mapping):
             src = item.get("path") or item.get("src")
-            kind = str(item.get("kind") or ("thumb" if index == thumbindex else "body"))
+            kind = str(item.get("kind") or ("thumb" if index == thumb else "body"))
             ratio = item.get("ratio")
         else:
             src = item
-            kind = "thumb" if index == thumbindex else "body"
+            kind = "thumb" if index == thumb else "body"
             ratio = None
         if kind != "thumb":
-            ratio = ratio or ratiopool[index % len(ratiopool)]
+            ratio = ratio or pool[index % len(pool)]
         # 촬영 시각은 세션 안에서 몇 분씩 뒤로 — 찍은 순서대로 흐른다
         if index:
             stamp = stamp + timedelta(minutes=rng.randint(1, 6), seconds=rng.randint(0, 59))
         when = stamp
-        image = sanitizefile(src, outdir, kind=kind, rng=rng, device=device,
+        image = clean(src, out, kind=kind, rng=rng, device=device,
                               when=when, ratio=ratio)
         results.append(image)
     return results
 
 
-def countexif(path: str | Path) -> int:
+def count(path: str | Path) -> int:
     """이 파일에 실린 EXIF 태그 수(0 이면 촬영 정보 없음)."""
     try:
         with Image.open(path) as image:

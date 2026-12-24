@@ -3,46 +3,46 @@ from __future__ import annotations
 import pytest
 
 from components.content import blocks
-from components.content.registry import BlockContext, BlockRegistry, RegistryError, defaultregistry
+from components.content.registry import Context, Registry, Error, default
 
 
-def ctx(**content) -> BlockContext:
-    return BlockContext(blockid="SE-custom-1", content=content, textstyle={"headingSize": "fs19"})
+def ctx(**content) -> Context:
+    return Context(slug="SE-custom-1", content=content, sheet={"head": "fs19"})
 
 
-def testbuiltinregistryhasslotsandpresets() -> None:
-    registry = defaultregistry()
+def testinformation() -> None:
+    registry = default()
     for slot in blocks.SLOTS:
         assert slot in registry
-    assert registry.iscustom("cta")
-    assert {"cta", "callout", "noticebox"} <= set(registry.names())
+    assert registry.custom("cta")
+    assert {"cta", "callout", 'notice'} <= set(registry.names())
 
 
-def testdecoratorregistration() -> None:
-    registry = BlockRegistry.builtin()
+def testcontact() -> None:
+    registry = Registry.builtin()
 
     @registry.register("twolines", description="문단 둘")
-    def twolines(context: BlockContext):
-        return [blocks.createblock("text", context.id("1")), blocks.createblock("text", context.id("2"))]
+    def twolines(context: Context):
+        return [blocks.make("text", context.id("1")), blocks.make("text", context.id("2"))]
 
     made = registry.create("twolines", ctx())
     assert [component["id"] for component in made] == ["SE-custom-1-1", "SE-custom-1-2"]
 
 
-def testduplicatenameisrejected() -> None:
-    registry = BlockRegistry.builtin()
-    with pytest.raises(RegistryError):
+def testbusiness() -> None:
+    registry = Registry.builtin()
+    with pytest.raises(Error):
         registry.register("text", lambda context: None)
 
 
-def testalias() -> None:
-    registry = BlockRegistry.builtin()
-    registry.register("mine", lambda context: [blocks.createblock("text", context.blockid)], aliases=("mm",))
+def testonline() -> None:
+    registry = Registry.builtin()
+    registry.register("mine", lambda context: [blocks.make("text", context.slug)], aliases=("mm",))
     assert registry.create("mm", ctx())
 
 
-def testdeclarativepresetformatscontent() -> None:
-    registry = BlockRegistry.builtin()
+def testservices() -> None:
+    registry = Registry.builtin()
     registry.preset(
         "quotecta",
         {
@@ -58,8 +58,8 @@ def testdeclarativepresetformatscontent() -> None:
     assert made[1]["link"] == "https://example.com"
 
 
-def testpresettextandtable() -> None:
-    registry = BlockRegistry.builtin()
+def testtable() -> None:
+    registry = Registry.builtin()
     registry.preset(
         "summary",
         {
@@ -75,26 +75,26 @@ def testpresettextandtable() -> None:
     assert made[1]["@ctype"] == "table"
 
 
-def testpresetheadusesthemeheading() -> None:
-    registry = BlockRegistry.builtin()
+def testheading() -> None:
+    registry = Registry.builtin()
     registry.preset("headline", {"blocks": [{"type": "head", "from": "title"}]})
     made = registry.create("headline", ctx(title="소제목\n본문"))
     assert made[0]["value"][0]["nodes"][0]["style"]["fontSizeCode"] == "fs19"
     assert made[0]["value"][0]["nodes"][0]["value"] == "소제목"
 
 
-def testnoticeboxpreset() -> None:
-    registry = defaultregistry()
+def testpreset() -> None:
+    registry = default()
     made = registry.create(
-        "noticebox",
-        BlockContext(blockid="SE-nb", content={"title": "예약 안내", "lines": [{"text": "전화", "url": "tel:1"}]}),
+        'notice',
+        Context(slug="SE-nb", content={"title": "예약 안내", "lines": [{"text": "전화", "url": "tel:1"}]}),
     )
     assert made[0]["@ctype"] == "table"
     assert made[0]["rows"][0]["cells"][0]["value"][0]["nodes"][0]["value"] == "예약 안내"
 
 
-def testloaddefinitionsfrommapping(tmp_path) -> None:
-    registry = BlockRegistry.builtin()
+def testmapping(tmp_path) -> None:
+    registry = Registry.builtin()
     path = tmp_path / "blocks.yaml"
     path.write_text(
         "blocks:\n  little:\n    description: 작은 문단\n    blocks:\n      - type: text\n        text: '고정 문구'\n",
@@ -105,19 +105,19 @@ def testloaddefinitionsfrommapping(tmp_path) -> None:
     assert registry.create("little", ctx())[0]["value"][0]["nodes"][0]["value"] == "고정 문구"
 
 
-def testunknownblockraiseskeyerror() -> None:
+def testerror() -> None:
     with pytest.raises(KeyError):
-        BlockRegistry.builtin().create("없는블럭", ctx())
+        Registry.builtin().create("없는블럭", ctx())
 
 
-def testbadnamerejected() -> None:
-    registry = BlockRegistry.builtin()
-    with pytest.raises(RegistryError):
+def testrejected() -> None:
+    registry = Registry.builtin()
+    with pytest.raises(Error):
         registry.register("Bad-Name", lambda context: None)
 
 
-def testdescribelistskind() -> None:
-    described = {item["name"]: item for item in defaultregistry().describe()}
+def testkind() -> None:
+    described = {item["name"]: item for item in default().describe()}
     assert described["text"]["kind"] == "builtin"
     assert described["cta"]["kind"] == "preset"
-    assert described["noticebox"]["kind"] == "custom"
+    assert described['notice']["kind"] == "custom"

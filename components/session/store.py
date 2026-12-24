@@ -22,29 +22,29 @@ from pathlib import Path
 from typing import Any, Iterable, Mapping
 
 from .. import config
-from ..errors import EXITUSAGE, SESSIONMISSING, ComponentError
-from .meta import clearmeta
+from ..errors import BAD, MISSING, Fault
+from .meta import clear
 
-NAVERDOMAIN = ".naver.com"
-ALLOWEDCOOKIES = ("NID_AUT", "NID_SES")
-ALLOWEDDOMAINS = (".naver.com", "naver.com", "www.naver.com")
+DOMAIN = ".naver.com"
+COOKIES = ("NID_AUT", "NID_SES")
+DOMAINS = (".naver.com", "naver.com", "www.naver.com")
 
 
-class SessionError(ComponentError):
+class Error(Fault):
     """세션이 없거나 로그인이 안 됐을 때."""
 
-    code = SESSIONMISSING
+    code = MISSING
     exitcode = 1
 
 
-def defaultstatepath() -> Path:
-    return config.defaultsessionpath()
+def defaults() -> Path:
+    return config.path()
 
 
-def makecookie(
+def cookie(
     name: str,
     value: str,
-    domain: str = NAVERDOMAIN,
+    domain: str = DOMAIN,
     *,
     expires: Any = -1,
     **extra: Any,
@@ -63,24 +63,24 @@ def makecookie(
     return cookie
 
 
-def parsecookieheader(text: str, domain: str = NAVERDOMAIN) -> list[dict[str, Any]]:
+def parse(text: str, domain: str = DOMAIN) -> list[dict[str, Any]]:
     """``"NID_AUT=...; NID_SES=..."`` → Playwright 쿠키 목록.
 
     JSON 목록이나 ``state.json`` 전문을 줘도 된다.
     """
     raw = (text or "").strip()
     if not raw:
-        raise SessionError("쿠키 문자열이 비었습니다", exitcode=EXITUSAGE)
+        raise Error("쿠키 문자열이 비었습니다", exitcode=BAD)
     if raw.startswith("{") or raw.startswith("["):
         try:
             data = json.loads(raw)
         except json.JSONDecodeError as error:
-            raise SessionError(f"쿠키 JSON 을 읽지 못했습니다: {error}", exitcode=EXITUSAGE) from error
+            raise Error(f"쿠키 JSON 을 읽지 못했습니다: {error}", exitcode=BAD) from error
         if isinstance(data, Mapping) and isinstance(data.get("cookies"), list):
             return [dict(item) for item in data["cookies"] if isinstance(item, Mapping)]
         if isinstance(data, list):
             return [dict(item) for item in data if isinstance(item, Mapping)]
-        raise SessionError("쿠키 JSON 은 목록이거나 {cookies: [...]} 여야 합니다", exitcode=EXITUSAGE)
+        raise Error("쿠키 JSON 은 목록이거나 {cookies: [...]} 여야 합니다", exitcode=BAD)
     cookies = []
     for part in raw.replace("\n", ";").split(";"):
         part = part.strip()
@@ -90,24 +90,24 @@ def parsecookieheader(text: str, domain: str = NAVERDOMAIN) -> list[dict[str, An
         name = name.strip()
         if not name:
             continue
-        cookies.append(makecookie(name, value.strip(), domain))
+        cookies.append(cookie(name, value.strip(), domain))
     if not cookies:
-        raise SessionError("쿠키 문자열에서 이름=값을 하나도 못 찾았습니다", exitcode=EXITUSAGE)
+        raise Error("쿠키 문자열에서 이름=값을 하나도 못 찾았습니다", exitcode=BAD)
     return cookies
 
 
-def storagestatefromcookies(cookies: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
+def wrap(cookies: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
     return {"cookies": [dict(cookie) for cookie in cookies], "origins": []}
 
 
-def isallowedcookie(cookie: Mapping[str, Any]) -> bool:
+def allowed(cookie: Mapping[str, Any]) -> bool:
     name = str(cookie.get("name") or "")
     domain = str(cookie.get("domain") or "").lower()
     value = cookie.get("value")
-    return name in ALLOWEDCOOKIES and domain in ALLOWEDDOMAINS and isinstance(value, str) and bool(value)
+    return name in COOKIES and domain in DOMAINS and isinstance(value, str) and bool(value)
 
 
-def isexpired(cookie: Mapping[str, Any], now: float | None = None) -> bool:
+def expired(cookie: Mapping[str, Any], now: float | None = None) -> bool:
     expires = cookie.get("expires", cookie.get("expirationDate"))
     try:
         value = float(expires)
@@ -118,25 +118,25 @@ def isexpired(cookie: Mapping[str, Any], now: float | None = None) -> bool:
     return value < (now if now is not None else time.time())
 
 
-def filterallowed(cookies: Iterable[Mapping[str, Any]], *, dropexpired: bool = False) -> list[dict[str, Any]]:
+def filter(cookies: Iterable[Mapping[str, Any]], *, drop: bool = False) -> list[dict[str, Any]]:
     """허용 쿠키(NID_AUT·NID_SES)만 골라 Playwright 모양으로 정규화한다."""
     out: list[dict[str, Any]] = []
     seen: set[str] = set()
-    for cookie in cookies:
-        if not isinstance(cookie, Mapping) or not isallowedcookie(cookie):
+    for jar in cookies:
+        if not isinstance(jar, Mapping) or not allowed(jar):
             continue
-        name = str(cookie["name"])
-        if dropexpired and isexpired(cookie):
+        name = str(jar["name"])
+        if drop and expired(jar):
             continue
         if name in seen:
             continue
         seen.add(name)
         out.append(
-            makecookie(
+            cookie(
                 name,
-                str(cookie["value"]),
-                str(cookie.get("domain") or NAVERDOMAIN).lower(),
-                expires=expiresof(cookie),
+                str(jar["value"]),
+                str(jar.get("domain") or DOMAIN).lower(),
+                expires=expiry(jar),
                 httpOnly=True,
                 secure=True,
             )
@@ -144,7 +144,7 @@ def filterallowed(cookies: Iterable[Mapping[str, Any]], *, dropexpired: bool = F
     return out
 
 
-def expiresof(cookie: Mapping[str, Any]) -> Any:
+def expiry(cookie: Mapping[str, Any]) -> Any:
     value = cookie.get("expires", cookie.get("expirationDate", -1))
     try:
         number = float(value)
@@ -158,45 +158,45 @@ def validate(cookies: Iterable[Mapping[str, Any]], *, now: float | None = None) 
     picked = list(cookies)
     for cookie in picked:
         if not isinstance(cookie, Mapping):
-            raise SessionError("쿠키 항목이 사전이 아닙니다", exitcode=EXITUSAGE)
+            raise Error("쿠키 항목이 사전이 아닙니다", exitcode=BAD)
         name = str(cookie.get("name") or "")
-        if name not in ALLOWEDCOOKIES:
-            raise SessionError(f"허용하지 않는 쿠키입니다: {name or '(이름 없음)'}", exitcode=EXITUSAGE)
+        if name not in COOKIES:
+            raise Error(f"허용하지 않는 쿠키입니다: {name or '(이름 없음)'}", exitcode=BAD)
         if not isinstance(cookie.get("value"), str) or not cookie.get("value"):
-            raise SessionError(f"쿠키 값이 비었습니다: {name}", exitcode=EXITUSAGE)
-        if str(cookie.get("domain") or "").lower() not in ALLOWEDDOMAINS:
-            raise SessionError(f"허용하지 않는 도메인입니다: {cookie.get('domain')}", exitcode=EXITUSAGE)
-        if isexpired(cookie, now):
-            raise SessionError(f"쿠키가 만료됐습니다: {name}", code="SESSIONEXPIRED", exitcode=EXITUSAGE)
+            raise Error(f"쿠키 값이 비었습니다: {name}", exitcode=BAD)
+        if str(cookie.get("domain") or "").lower() not in DOMAINS:
+            raise Error(f"허용하지 않는 도메인입니다: {cookie.get('domain')}", exitcode=BAD)
+        if expired(cookie, now):
+            raise Error(f"쿠키가 만료됐습니다: {name}", code="expired", exitcode=BAD)
     names = {str(cookie.get("name")) for cookie in picked if isinstance(cookie, Mapping)}
-    missing = [name for name in ALLOWEDCOOKIES if name not in names]
+    missing = [name for name in COOKIES if name not in names]
     if missing:
-        raise SessionError(
+        raise Error(
             f"로그인 쿠키가 빠졌습니다: {', '.join(missing)} (NID_AUT·NID_SES 둘 다 필요합니다)",
-            exitcode=EXITUSAGE,
+            exitcode=BAD,
         )
 
 
-def hasalllogin(cookies: Iterable[Mapping[str, Any]]) -> bool:
+def both(cookies: Iterable[Mapping[str, Any]]) -> bool:
     """쿠키 목록에 NID_AUT·NID_SES 가 둘 다 있는가."""
     names = {str(cookie.get("name")) for cookie in cookies if isinstance(cookie, Mapping)}
-    return all(name in names for name in ALLOWEDCOOKIES)
+    return all(name in names for name in COOKIES)
 
 
-def haslogincookies(state: Mapping[str, Any] | None) -> bool:
+def live(state: Mapping[str, Any] | None) -> bool:
     if not state:
         return False
     cookies = [cookie for cookie in state.get("cookies") or [] if isinstance(cookie, Mapping)]
-    names = {str(cookie.get("name")) for cookie in filterallowed(cookies)}
-    return all(name in names for name in ALLOWEDCOOKIES)
+    names = {str(cookie.get("name")) for cookie in filter(cookies)}
+    return all(name in names for name in COOKIES)
 
 
-def cookiesummary(state: Mapping[str, Any] | None) -> dict[str, Any]:
+def summary(state: Mapping[str, Any] | None) -> dict[str, Any]:
     """세션 파일의 쿠키 이름·만료만 — 값은 절대 내보내지 않는다."""
     if not state:
-        return {"haslogin": False, "cookies": 0, "names": [], "expiresat": None}
+        return {"valid": False, "cookies": 0, "names": [], "expires": None}
     cookies = [cookie for cookie in state.get("cookies") or [] if isinstance(cookie, Mapping)]
-    allowed = filterallowed(cookies)
+    allowed = filter(cookies)
     soonest: float | None = None
     for cookie in allowed:
         value = cookie.get("expires")
@@ -207,10 +207,10 @@ def cookiesummary(state: Mapping[str, Any] | None) -> dict[str, Any]:
         if number and number > 0:
             soonest = number if soonest is None else min(soonest, number)
     return {
-        "haslogin": all(name in {c["name"] for c in allowed} for name in ALLOWEDCOOKIES),
+        "valid": all(name in {c["name"] for c in allowed} for name in COOKIES),
         "cookies": len(allowed),
         "names": sorted({str(cookie["name"]) for cookie in allowed}),
-        "expiresat": time.strftime("%Y-%m-%d %H:%M", time.localtime(soonest)) if soonest else None,
+        "expires": time.strftime("%Y-%m-%d %H:%M", time.localtime(soonest)) if soonest else None,
     }
 
 
@@ -246,11 +246,11 @@ def restrict(path: Path) -> None:
         pass
 
 
-class SessionStore:
+class Store:
     """``state.json`` 하나를 읽고 원자적으로 쓴다."""
 
     def __init__(self, path: str | Path | None = None) -> None:
-        self.path = config.defaultsessionpath(path)
+        self.path = config.path(path)
 
     def load(self) -> dict[str, Any] | None:
         candidate = self.path
@@ -259,16 +259,16 @@ class SessionStore:
         try:
             data = json.loads(candidate.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as error:
-            raise SessionError(f"세션 파일을 읽지 못했습니다: {candidate} ({error})") from error
+            raise Error(f"세션 파일을 읽지 못했습니다: {candidate} ({error})") from error
         if not isinstance(data, Mapping) or not isinstance(data.get("cookies"), list):
-            raise SessionError(f"세션 파일 모양이 아닙니다: {candidate}")
+            raise Error(f"세션 파일 모양이 아닙니다: {candidate}")
         return dict(data)
 
     def save(self, state: Mapping[str, Any]) -> Path:
         """허용 쿠키만 정규화해 원자적으로 저장한다(temp → 0600 → os.replace)."""
-        cookies = filterallowed(state.get("cookies") or [])
+        cookies = filter(state.get("cookies") or [])
         validate(cookies)
-        payload = storagestatefromcookies(cookies)
+        payload = wrap(cookies)
         target = self.path
         target.parent.mkdir(parents=True, exist_ok=True)
         try:
@@ -291,23 +291,23 @@ class SessionStore:
                     tmp.unlink()
                 except OSError:
                     pass
-        clearmeta(target)
+        clear(target)
         return target
 
-    def cookiesforplaywright(self, state: Mapping[str, Any] | None = None) -> list[dict[str, Any]]:
+    def usable(self, state: Mapping[str, Any] | None = None) -> list[dict[str, Any]]:
         """Playwright ``add_cookies``/``storage_state`` 에 그대로 넣을 쿠키 — 만료된 것은 뺀다."""
         state = state if state is not None else self.load()
         if not state:
             return []
-        return filterallowed(state.get("cookies") or [], dropexpired=True)
+        return filter(state.get("cookies") or [], drop=True)
 
     def summary(self) -> dict[str, Any]:
         state = self.load()
-        return {"found": bool(state), **cookiesummary(state)}
+        return {"found": bool(state), **summary(state)}
 
     def clear(self) -> bool:
         """세션 파일과 옆의 blogid 캐시를 지운다 — 세션 파일이 있었으면 True."""
-        clearmeta(self.path)
+        clear(self.path)
         if self.path.exists():
             self.path.unlink()
             return True
@@ -319,28 +319,28 @@ class SessionStore:
 # ---------------------------------------------------------------------------
 
 
-def savestoragestate(state: Mapping[str, Any], path: str | Path | None = None) -> Path:
-    return SessionStore(path).save(state)
+def write(state: Mapping[str, Any], path: str | Path | None = None) -> Path:
+    return Store(path).save(state)
 
 
-def importcookieheader(cookie: str, path: str | Path | None = None) -> Path:
-    return savestoragestate(storagestatefromcookies(parsecookieheader(cookie)), path)
+def ingest(cookie: str, path: str | Path | None = None) -> Path:
+    return write(wrap(parse(cookie)), path)
 
 
-def statefromcookiesfile(path: str | Path) -> dict[str, Any]:
-    return storagestatefromcookies(parsecookieheader(Path(path).read_text(encoding="utf-8")))
+def filecookies(path: str | Path) -> dict[str, Any]:
+    return wrap(parse(Path(path).read_text(encoding="utf-8")))
 
 
-def loadstoragestate(
+def readstate(
     path: str | Path | None = None,
     cookies: Iterable[Mapping[str, Any]] | None = None,
 ) -> dict[str, Any] | None:
     """세션을 읽는다 — 인자 쿠키가 있으면 그것, 아니면 파일. 없으면 ``None``."""
     if cookies:
-        return storagestatefromcookies(list(cookies))
-    return SessionStore(path).load()
+        return wrap(list(cookies))
+    return Store(path).load()
 
 
-def summarizecookieheader(cookie: str) -> list[str]:
+def names(cookie: str) -> list[str]:
     """쿠키 문자열의 이름만 — 로그·보고에 값을 남기지 않기 위해."""
-    return [str(item.get("name")) for item in parsecookieheader(cookie)]
+    return [str(item.get("name")) for item in parse(cookie)]

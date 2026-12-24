@@ -46,7 +46,7 @@ Content-Type: application/json
 ```
 
 ```json
-{"schema": 1, "capturedAt": "2026-12-24T22:30:00+09:00",
+{"schema": 1, "captured": "2026-12-24T22:30:00+09:00",
  "cookies": [
    {"name": "NID_AUT", "value": "…", "domain": ".naver.com", "path": "/",
     "secure": true, "httpOnly": true, "session": false, "expirationDate": 1790000000},
@@ -59,7 +59,7 @@ Content-Type: application/json
 
 수신기는 `Host`(127.0.0.1/localhost)·`Origin`(chrome-extension)··`Bearer` 토큰·8KB 제한·허용 쿠키
 (NID_AUT·NID_SES 둘 다, 만료 안 됨)를 확인한 뒤 `state.json`(0600, 원자적)으로 저장하고
-값 없이 `{ok, savedAt, hasLogin, names, expiresAt}` 만 돌려준다.
+값 없이 `{ok, saved, valid, names, expires}` 만 돌려준다.
 
 ## 파일
 

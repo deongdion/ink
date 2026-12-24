@@ -12,7 +12,7 @@ def manifest() -> dict:
     return json.loads((EXT / "manifest.json").read_text(encoding="utf-8"))
 
 
-def testmanifestminimalpermissions() -> None:
+def testpermission() -> None:
     data = manifest()
     assert data["manifest_version"] == 3
     assert sorted(data["permissions"]) == ["cookies", "storage"]
@@ -29,7 +29,7 @@ def testmanifestminimalpermissions() -> None:
         assert (EXT / data["icons"][size]).is_file()
 
 
-def testbackgroundonlyreadsallowedcookiesandloopback() -> None:
+def testloopback() -> None:
     source = (EXT / "background.js").read_text(encoding="utf-8")
     # 읽기만 — 쿠키 쓰기 API 없음
     for forbidden in (".set(", ".remove(", ".clear("):
@@ -42,15 +42,15 @@ def testbackgroundonlyreadsallowedcookiesandloopback() -> None:
                       "navigator.webdriver", "AutomationControlled", "XMLHttpRequest",
                       "https://pc.rockp.in", "console.log"):
         assert forbidden not in source
-    assert 'allowedCookies = ["NID_AUT", "NID_SES"]' in source
-    assert "isLoopback" in source and "127.0.0.1" in source
+    assert 'wanted = ["NID_AUT", "NID_SES"]' in source
+    assert "function loopback" in source and "127.0.0.1" in source
     assert "https://*.naver.com" not in source  # 확장은 호스트 권한 말고 원격 주소를 모른다
     # 값은 저장소·화면으로 가지 않는다
     assert "cookies: cookies" in source  # 전송 본문에만 실린다
-    assert "lastDelivery" in source and "expiresAt" in source
+    assert "last" in source and "expires" in source
 
 
-def testuineverdisplayscookievalues() -> None:
+def testinformation() -> None:
     for name in ("popup.js", "options.js"):
         source = (EXT / name).read_text(encoding="utf-8")
         assert "cookie.value" not in source

@@ -9,34 +9,34 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
-from ..errors import PLAYWRIGHTMISSING
-from .store import SessionError, SessionStore
+from ..errors import UNINSTALLED
+from .store import Error, Store
 
-LOGINURL = "https://nid.naver.com/nidlogin.login?mode=form&url=https%3A%2F%2Fblog.naver.com%2F"
+LOGIN = "https://nid.naver.com/nidlogin.login?mode=form&url=https%3A%2F%2Fblog.naver.com%2F"
 
 
-def loadplaywright():
+def playwright():
     try:
         from playwright.sync_api import sync_playwright
     except ImportError as error:  # pragma: no cover - 선택 의존성
-        raise SessionError(
+        raise Error(
             "playwright 가 설치돼 있지 않습니다 — `pip install 'nbcomponents[publish]'` 뒤 "
             "`playwright install chromium` 을 실행하세요.",
-            code=PLAYWRIGHTMISSING,
+            code=UNINSTALLED,
         ) from error
     return sync_playwright()
 
 
-def logininteractive(
+def login(
     path: str | Path | None = None,
     *,
     headless: bool = False,
     timeout: int = 300,
-    loginurl: str = LOGINURL,
+    loginurl: str = LOGIN,
 ) -> Path:
     """브라우저를 열어 사람이 로그인하게 하고, 끝나면 세션을 저장한다."""
-    store = SessionStore(path)
-    with loadplaywright() as play:
+    store = Store(path)
+    with playwright() as play:
         browser = play.chromium.launch(headless=headless)
         context = browser.new_context()
         page = context.new_page()
@@ -53,7 +53,7 @@ def logininteractive(
                     print(f"세션을 저장했어요: {target}")
                     return target
                 page.wait_for_timeout(1000)
-            raise SessionError(
+            raise Error(
                 f"{timeout}초 안에 로그인이 끝나지 않았습니다. timeout 을 늘리거나 브라우저 확장으로 세션을 전달하세요.",
                 exitcode=1,
             )

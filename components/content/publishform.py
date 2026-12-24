@@ -21,24 +21,24 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 from urllib.parse import urlparse
 
-from .blocks import LINKIMAGEMARK, isanimatedsticker
-from ..ids import documentid, seid
+from .blocks import PIC, animated
+from ..ids import doc, make
 
-EDITORVERSION = "2.10.2"
-DEFAULTFONT = "nanumgothic"
-DEFAULTALIGN = "left"
+VERSION = "2.10.2"
+FONT = "nanumgothic"
+ALIGN = "left"
 #: 본문 최대 폭(px) — 이보다 큰 이미지는 비율을 지켜 줄인다
-MAXDISPLAYWIDTH = 936
+WIDTH = 936
 
-DEFAULTSTICKERW, DEFAULTSTICKERH = 185, 160
+SPAN, TALL = 185, 160
 
 
-class Unset:
+class Sentinel:
     def __repr__(self) -> str:  # pragma: no cover - 디버깅용
         return "UNSET"
 
 
-UNSET = Unset()
+NIL = Sentinel()
 
 
 @dataclass
@@ -51,13 +51,13 @@ class Upload:
     filename: str = ""
     width: int = 0
     height: int = 0
-    originalwidth: int = 0
-    originalheight: int = 0
-    filesize: int = 0
+    wide: int = 0
+    tall: int = 0
+    size: int = 0
     align: str | None = None
 
     @classmethod
-    def frommapping(cls, data: Mapping[str, Any]) -> "Upload":
+    def read(cls, data: Mapping[str, Any]) -> "Upload":
         return cls(
             url=str(data.get("url") or ""),
             path=str(data.get("path") or ""),
@@ -65,13 +65,13 @@ class Upload:
             filename=str(data.get("fileName") or data.get("filename") or ""),
             width=int(data.get("width") or 0),
             height=int(data.get("height") or 0),
-            originalwidth=int(data.get("originalWidth") or data.get("originalwidth") or 0),
-            originalheight=int(data.get("originalHeight") or data.get("originalheight") or 0),
-            filesize=int(data.get("fileSize") or data.get("filesize") or 0),
+            wide=int(data.get("originalWidth") or data.get("originalwidth") or 0),
+            tall=int(data.get("originalHeight") or data.get("originalheight") or 0),
+            size=int(data.get("fileSize") or data.get("filesize") or 0),
             align=data.get("align"),
         )
 
-    def tomapping(self) -> dict[str, Any]:
+    def dump(self) -> dict[str, Any]:
         return {
             "url": self.url,
             "path": self.path,
@@ -79,39 +79,39 @@ class Upload:
             "fileName": self.filename,
             "width": self.width,
             "height": self.height,
-            "originalWidth": self.originalwidth or self.width,
-            "originalHeight": self.originalheight or self.height,
-            "fileSize": self.filesize,
+            "originalWidth": self.wide or self.width,
+            "originalHeight": self.tall or self.height,
+            "fileSize": self.size,
             "align": self.align,
         }
 
 
-def displaysize(width: Any, height: Any) -> tuple[int, int]:
+def shrink(width: Any, height: Any) -> tuple[int, int]:
     """본문 폭(936)을 넘는 사진은 비율을 지켜 줄인다."""
     width, height = int(width or 0), int(height or 0)
-    if not width or width <= MAXDISPLAYWIDTH:
+    if not width or width <= WIDTH:
         return width, height
-    return MAXDISPLAYWIDTH, round(height * MAXDISPLAYWIDTH / width)
+    return WIDTH, round(height * WIDTH / width)
 
 
-def stickersourceurl(pack: str, seq: int) -> str:
+def origin(pack: str, seq: int) -> str:
     """스티커 컴포넌트에 싣는 주소 — 쿼리 없는 원본(편집기가 ``?type=`` 을 덧붙인다)."""
-    ext = "gif" if isanimatedsticker(pack) else "png"
+    ext = "gif" if animated(pack) else "png"
     return f"https://storep-phinf.pstatic.net/{pack}/original_{int(seq)}.{ext}"
 
 
-def ishiddenimage(component: Mapping[str, Any]) -> bool:
+def hidden(component: Mapping[str, Any]) -> bool:
     """네이버 사진 주소를 그대로 가리키는 사진인가(올리지 않는다)."""
     return bool(component.get("hiddenImage")) and bool(
         re.match(r"^https://[a-z0-9-]+\.pstatic\.net/", str(component.get("src") or ""), re.I)
     )
 
 
-def islinkimage(component: Mapping[str, Any]) -> bool:
-    return LINKIMAGEMARK in str(component.get("id") or "")
+def linked(component: Mapping[str, Any]) -> bool:
+    return PIC in str(component.get("id") or "")
 
 
-def staticmapurl(latitude: Any, longitude: Any) -> str:
+def static(latitude: Any, longitude: Any) -> str:
     """지도 그림 주소 — 편집기가 staticmap API 로 받는 것과 같은 꼴(못 받았을 때 쓰는 값)."""
     markers = (
         f"type:d|color:0x11cc73|size:mid|pos:{longitude} {latitude}|viewSizeRatio:0.7"
@@ -124,7 +124,7 @@ def staticmapurl(latitude: Any, longitude: Any) -> str:
     )
 
 
-def tonaverstylekeys(style: Mapping[str, Any]) -> dict[str, Any]:
+def tint(style: Mapping[str, Any]) -> dict[str, Any]:
     """글자색은 발행할 때 이름이 바뀐다 — ``color`` → ``fontColor``.
 
     ``color`` 로 보내면 거부되지도 않고 조용히 무시돼 색만 빠진 채 발행된다.
@@ -139,31 +139,31 @@ def tonaverstylekeys(style: Mapping[str, Any]) -> dict[str, Any]:
     return out
 
 
-def nodestyle(node: Mapping[str, Any], font: str | None, forcefont: bool = False) -> dict[str, Any] | None:
+def glyph(node: Mapping[str, Any], font: str | None, forcefont: bool = False) -> dict[str, Any] | None:
     """툴바에서 정한 서체를 노드에 얹는다. ``forcefont`` 면 기본 서체도 얹는다."""
     style = dict(node.get("style") or {})
-    if font and (forcefont or font != DEFAULTFONT) and not style.get("fontFamily"):
+    if font and (forcefont or font != FONT) and not style.get("fontFamily"):
         style["fontFamily"] = font
-    naver = tonaverstylekeys(style)
+    naver = tint(style)
     if not naver:
         return None
     return {**naver, "@ctype": "nodeStyle"}
 
 
-def paragraphstyle(paragraph: Mapping[str, Any], align: str | None) -> dict[str, Any] | None:
+def look(paragraph: Mapping[str, Any], align: str | None) -> dict[str, Any] | None:
     style = dict(paragraph.get("style") or {})
-    if align and align != DEFAULTALIGN and not style.get("align"):
+    if align and align != ALIGN and not style.get("align"):
         style["align"] = align
     if not style:
         return None
     return {**style, "@ctype": "paragraphStyle"}
 
 
-URLPATTERN = re.compile(r"https?://[^\s<>\"']+|www\.[^\s<>\"']+")
+LINKS = re.compile(r"https?://[^\s<>\"']+|www\.[^\s<>\"']+")
 TRAILING = re.compile(r"[.,;:!?)\]}>'\"]+$")
 
 
-def linkednodes(value: str, style: Mapping[str, Any] | None) -> list[dict[str, Any]]:
+def anchor(value: str, style: Mapping[str, Any] | None) -> list[dict[str, Any]]:
     """본문에 그냥 적힌 주소를 진짜 링크로 만든다.
 
     SE 는 맨 URL 을 알아서 링크로 바꿔 주지 않는다. 글자 노드에
@@ -174,7 +174,7 @@ def linkednodes(value: str, style: Mapping[str, Any] | None) -> list[dict[str, A
     def push(text: str, url: str | None = None) -> None:
         if not text:
             return
-        node: dict[str, Any] = {"id": seid(), "value": text, "@ctype": "textNode"}
+        node: dict[str, Any] = {"id": make(), "value": text, "@ctype": "textNode"}
         if style:
             node["style"] = dict(style)
         if url:
@@ -182,10 +182,10 @@ def linkednodes(value: str, style: Mapping[str, Any] | None) -> list[dict[str, A
         nodes.append(node)
 
     cursor = 0
-    for match in URLPATTERN.finditer(value):
+    for match in LINKS.finditer(value):
         raw = match.group(0)
-        tailmatch = TRAILING.search(raw)
-        tail = tailmatch.group(0) if tailmatch else ""
+        edge = TRAILING.search(raw)
+        tail = edge.group(0) if edge else ""
         url = raw[: len(raw) - len(tail)] if tail else raw
         if not url:
             continue
@@ -196,11 +196,11 @@ def linkednodes(value: str, style: Mapping[str, Any] | None) -> list[dict[str, A
     push(value[cursor:])
 
     return nodes or [
-        {"id": seid(), "value": value, "@ctype": "textNode", **({"style": dict(style)} if style else {})}
+        {"id": make(), "value": value, "@ctype": "textNode", **({"style": dict(style)} if style else {})}
     ]
 
 
-def paragraphs(
+def lines(
     items: Any,
     font: str | None,
     align: str | None,
@@ -209,60 +209,60 @@ def paragraphs(
     """우리 문단 목록 → 발행 폼 문단 목록."""
     out: list[dict[str, Any]] = []
     for paragraph in items or []:
-        style = paragraphstyle(paragraph, align)
+        style = look(paragraph, align)
         nodes: list[dict[str, Any]] = []
         for node in paragraph.get("nodes") or []:
-            shape = nodestyle(node, (font or DEFAULTFONT) if forcefont else font, forcefont)
+            shape = glyph(node, (font or FONT) if forcefont else font, forcefont)
             link = node.get("link") or {}
             if link.get("url"):
                 # 글자 자체가 링크인 노드는 주소가 이미 달려 온다 — 그대로 옮긴다.
-                item: dict[str, Any] = {"id": seid(), "value": node.get("value") or "", "@ctype": "textNode"}
+                item: dict[str, Any] = {"id": make(), "value": node.get("value") or "", "@ctype": "textNode"}
                 if shape:
                     item["style"] = shape
                 item["link"] = {"url": link["url"], "@ctype": "urlLink"}
                 nodes.append(item)
                 continue
-            nodes.extend(linkednodes(str(node.get("value") or ""), shape))
-        item = {"id": seid(), "nodes": nodes, "@ctype": "paragraph"}
+            nodes.extend(anchor(str(node.get("value") or ""), shape))
+        item = {"id": make(), "nodes": nodes, "@ctype": "paragraph"}
         if style:
             item["style"] = style
         out.append(item)
     return out
 
 
-def imagecomponent(
+def image(
     upload: Upload | Mapping[str, Any],
     *,
     represent: bool = False,
-    widthpercentage: float = 100,
-    contentmode: str = "normal",
+    ratio: float = 100,
+    mode: str = "normal",
     align: str | None = None,
 ) -> dict[str, Any]:
     """업로드 결과 → 이미지 컴포넌트."""
-    item = upload if isinstance(upload, Upload) else Upload.frommapping(upload)
-    width, height = displaysize(item.width, item.height)
+    item = upload if isinstance(upload, Upload) else Upload.read(upload)
+    width, height = shrink(item.width, item.height)
     out: dict[str, Any] = {
-        "id": seid(),
+        "id": make(),
         "layout": "default",
         "src": item.url,
         "internalResource": True,
         "represent": represent,
         "path": item.path,
         "domain": "https://postfiles.pstatic.net",
-        "fileSize": item.filesize,
+        "fileSize": item.size,
         "width": width,
-        "widthPercentage": widthpercentage,
+        "widthPercentage": ratio,
         "height": height,
         # 원본 크기는 편집기가 붙여넣을 때 적은 originalWidth 를 그대로 — 편집기의
         # width 는 표시 폭(본문 693)이라 그걸 원본으로 적으면 사진이 작게 나온다.
-        "originalWidth": item.originalwidth or item.width,
-        "originalHeight": item.originalheight or item.height,
+        "originalWidth": item.wide or item.width,
+        "originalHeight": item.tall or item.height,
         "fileName": item.filename,
         "caption": None,
         "format": "normal",
         "displayFormat": "normal",
         "imageLoaded": False,
-        "contentMode": contentmode,
+        "contentMode": mode,
         "origin": {"srcFrom": "local", "@ctype": "imageOrigin"},
         "ai": False,
         "@ctype": "image",
@@ -273,23 +273,23 @@ def imagecomponent(
     return out
 
 
-def hiddenimagecomponent(component: Mapping[str, Any], *, align: str | None = None) -> dict[str, Any]:
+def ghost(component: Mapping[str, Any], *, align: str | None = None) -> dict[str, Any]:
     """히든 사진 → 이미지 컴포넌트. 올리지 않고 네이버 사진 주소를 그대로 가리킨다."""
     parsed = urlparse(str(component.get("src") or ""))
     width = int(component.get("width") or 0)
     height = int(component.get("height") or 0)
-    shownw, shownh = displaysize(width, height)
+    span, tall = shrink(width, height)
     out: dict[str, Any] = {
-        "id": seid(),
+        "id": make(),
         "layout": "default",
         "src": parsed.geturl(),
         "internalResource": False,
         "represent": False,
         "domain": f"{parsed.scheme}://{parsed.netloc}",
         "fileSize": 0,
-        "width": shownw,
+        "width": span,
         "widthPercentage": 0,
-        "height": shownh,
+        "height": tall,
         "originalWidth": width,
         "originalHeight": height,
         "caption": None,
@@ -305,7 +305,7 @@ def hiddenimagecomponent(component: Mapping[str, Any], *, align: str | None = No
     return out
 
 
-def placesmapcomponent(component: Mapping[str, Any]) -> dict[str, Any] | None:
+def places(component: Mapping[str, Any]) -> dict[str, Any] | None:
     """지도 블록 — thumbnail(정적 지도 그림) + places[]. 전화·예약 주소는 싣지 않는다."""
     places = [place for place in component.get("places") or [] if place.get("placeId")]
     if not places:
@@ -316,10 +316,10 @@ def placesmapcomponent(component: Mapping[str, Any]) -> dict[str, Any] | None:
     longitude = latlng.get("longitude", first.get("longitude", 0))
     thumbnail = component.get("thumbnail") or {}
     return {
-        "id": seid(),
+        "id": make(),
         "layout": component.get("layout") or "default",
         "searchEngine": "naver",
-        "thumbnail": {"src": thumbnail.get("src") or staticmapurl(latitude, longitude), "@ctype": "thumbnail"},
+        "thumbnail": {"src": thumbnail.get("src") or static(latitude, longitude), "@ctype": "thumbnail"},
         "places": [
             {
                 "placeId": str(place.get("placeId")),
@@ -339,17 +339,17 @@ def placesmapcomponent(component: Mapping[str, Any]) -> dict[str, Any] | None:
     }
 
 
-def round2(value: float) -> float:
+def half(value: float) -> float:
     """JS ``Math.round(x * 100) / 100`` — Python round 의 짝수 반올림을 피한다."""
     return math.floor(value * 100 + 0.5) / 100
 
 
 def asupload(value: Upload | Mapping[str, Any]) -> dict[str, Any]:
-    item = value if isinstance(value, Upload) else Upload.frommapping(value)
-    return item.tomapping()
+    item = value if isinstance(value, Upload) else Upload.read(value)
+    return item.dump()
 
 
-class PayloadBuilder:
+class Builder:
     """발행 폼 문서를 조립하는 상태 — 사진 묶음(pending)을 타입별 변환과 함께 흘려보낸다."""
 
     def __init__(
@@ -360,38 +360,38 @@ class PayloadBuilder:
         align: str | None,
         uploads: Mapping[str, dict[str, Any]],
         signs: Mapping[str, Mapping[str, Any]],
-        representid: str | None,
-        allowurlimages: bool,
+        hero: str | None,
+        external: bool,
     ) -> None:
         self.font = font
         self.align = align
         self.uploads = uploads
         self.signs = signs
-        self.allowurlimages = allowurlimages
+        self.external = external
         self.components: list[dict[str, Any]] = []
         self.represent: dict[str, Any] | None = None
         self.pending: list[dict[str, Any]] = []
-        self.skippedurlimages: list[str] = []
-        self.skippednoupload: list[str] = []
-        self.componentsin = list(document.get("components") or [])
-        self.chosenid = self.chooserepresent(representid)
+        self.uris: list[str] = []
+        self.missing: list[str] = []
+        self.source = list(document.get("components") or [])
+        self.picked = self.pick(hero)
 
-    def chooserepresent(self, representid: str | None) -> str | None:
-        if representid is not UNSET:
-            return representid  # type: ignore[return-value]
+    def pick(self, hero: str | None) -> str | None:
+        if hero is not NIL:
+            return hero  # type: ignore[return-value]
         imageblocks = [
             component
-            for component in self.componentsin
+            for component in self.source
             if component.get("@ctype") == "image"
-            and not islinkimage(component)
-            and not ishiddenimage(component)
+            and not linked(component)
+            and not hidden(component)
         ]
         picked = next((component for component in imageblocks if component.get("represent")), None)
         return str((picked or (imageblocks[0] if imageblocks else {})).get("id"))
 
-    def imagealign(self, item: Mapping[str, Any]) -> str | None:
+    def figure(self, item: Mapping[str, Any]) -> str | None:
         picked = item.get("align") or self.align
-        return picked if picked and picked != DEFAULTALIGN else None
+        return picked if picked and picked != ALIGN else None
 
     def take(self, item: Mapping[str, Any]) -> bool:
         """첫 대표 이미지만 대표로 표시한다(본문에서 빼지는 않는다)."""
@@ -400,24 +400,24 @@ class PayloadBuilder:
             return True
         return False
 
-    def flushhidden(self, run: list[dict[str, Any]]) -> None:
+    def hide(self, run: list[dict[str, Any]]) -> None:
         if len(run) == 1:
             self.components.append(
-                hiddenimagecomponent(run[0]["hiddenSource"], align=self.imagealign(run[0]["hiddenSource"]))
+                ghost(run[0]["hiddenSource"], align=self.figure(run[0]["hiddenSource"]))
             )
             return
         ratios = [(item["width"] / item["height"]) if item["height"] > 0 else 1 for item in run]
         total = sum(ratios)
         members = []
         for index, item in enumerate(run):
-            member = hiddenimagecomponent(item["hiddenSource"])
+            member = ghost(item["hiddenSource"])
             for key in ("align", "caption", "imageLoaded"):
                 member.pop(key, None)
             member["widthPercentage"] = (ratios[index] / total) * 100
             members.append(member)
         self.components.append(
             {
-                "id": seid(),
+                "id": make(),
                 "layout": "default",
                 "images": members,
                 "contentMode": "extend",
@@ -425,18 +425,18 @@ class PayloadBuilder:
             }
         )
 
-    def flushuploaded(self, pending: list[dict[str, Any]]) -> None:
+    def post(self, pending: list[dict[str, Any]]) -> None:
         if not pending:
             return
         if len(pending) == 1:
             item = pending[0]
             isrepresent = self.take(item)
             self.components.append(
-                imagecomponent(
+                image(
                     item,
                     represent=isrepresent,
-                    align=self.imagealign(item),
-                    widthpercentage=0,
+                    align=self.figure(item),
+                    ratio=0,
                 )
             )
             pending.clear()
@@ -445,13 +445,13 @@ class PayloadBuilder:
         total = sum(ratios)
         images = []
         for index, item in enumerate(pending):
-            widthpercentage = round2((ratios[index] / total) * 100)
+            ratio = half((ratios[index] / total) * 100)
             isrepresent = self.take(item)
             bare = {key: value for key, value in item.items() if key != "align"}
-            images.append(imagecomponent(bare, represent=isrepresent, widthpercentage=widthpercentage))
+            images.append(image(bare, represent=isrepresent, ratio=ratio))
         self.components.append(
             {
-                "id": seid(),
+                "id": make(),
                 "layout": "slide" if pending[0].get("group") else "collage",
                 "contentMode": "fit",
                 "caption": None,
@@ -461,7 +461,7 @@ class PayloadBuilder:
         )
         pending.clear()
 
-    def flushpending(self) -> None:
+    def flush(self) -> None:
         """모아 둔 사진을 올린 사진/히든 사진 묶음으로 흘려보낸다."""
         run: list[dict[str, Any]] = []
         for item in self.pending:
@@ -469,17 +469,17 @@ class PayloadBuilder:
                 bool(run[0].get("hiddenSource")) != bool(item.get("hiddenSource"))
                 or (run[0].get("group") or "") != (item.get("group") or "")
             ):
-                (self.flushhidden if run[0].get("hiddenSource") else self.flushuploaded)(run)
+                (self.hide if run[0].get("hiddenSource") else self.post)(run)
                 run = []
             run.append(item)
         if run:
-            (self.flushhidden if run[0].get("hiddenSource") else self.flushuploaded)(run)
+            (self.hide if run[0].get("hiddenSource") else self.post)(run)
         self.pending.clear()
 
-    def addimage(self, component: Mapping[str, Any]) -> None:
+    def add(self, component: Mapping[str, Any]) -> None:
         """사진 블럭 하나 — 주소만 있는 사진(히든)은 기본으로 빼고, 아니면 업로드 기록과 잇는다."""
-        if ishiddenimage(component):
-            if self.allowurlimages:
+        if hidden(component):
+            if self.external:
                 self.pending.append(
                     {
                         "hiddenSource": component,
@@ -489,16 +489,16 @@ class PayloadBuilder:
                 )
             else:
                 src = str(component.get("src") or "")
-                if src and src not in self.skippedurlimages:
-                    self.skippedurlimages.append(src)
+                if src and src not in self.uris:
+                    self.uris.append(src)
             return
         uploaded = self.uploads.get(str(component.get("src") or ""))
         if uploaded:
             item = {
                 **uploaded,
-                "represent": self.chosenid is not None and component.get("id") == self.chosenid,
+                "represent": self.picked is not None and component.get("id") == self.picked,
             }
-            if islinkimage(component):
+            if linked(component):
                 item["linkImage"] = True
             if component.get("dummyGroup"):
                 item["group"] = component["dummyGroup"]
@@ -507,30 +507,30 @@ class PayloadBuilder:
             self.pending.append(item)
             return
         src = str(component.get("src") or "")
-        if src and src not in self.skippednoupload:
-            self.skippednoupload.append(src)
+        if src and src not in self.missing:
+            self.missing.append(src)
 
     def handle(self, component: Mapping[str, Any]) -> None:
         ctype = component.get("@ctype")
         if ctype == "documentTitle":
             return
         if ctype == "image":
-            self.addimage(component)
+            self.add(component)
             return
-        self.flushpending()
+        self.flush()
         converter = CONVERTERS.get(str(ctype))
         if converter is not None:
             converter(self, component)
 
     def build(self) -> dict[str, Any]:
-        for component in self.componentsin:
+        for component in self.source:
             self.handle(component)
-        self.flushpending()
-        source = next((c for c in self.componentsin if c.get("@ctype") == "documentTitle"), None)
+        self.flush()
+        source = next((c for c in self.source if c.get("@ctype") == "documentTitle"), None)
         title: dict[str, Any] = {
-            "id": seid(),
+            "id": make(),
             "layout": "default",
-            "title": paragraphs((source or {}).get("title"), self.font, DEFAULTALIGN),
+            "title": lines((source or {}).get("title"), self.font, ALIGN),
             "subTitle": None,
             "align": "left",
             "@ctype": "documentTitle",
@@ -541,17 +541,17 @@ class PayloadBuilder:
         return {
             "documentId": "",
             "document": {
-                "version": EDITORVERSION,
+                "version": VERSION,
                 "theme": "default",
                 "language": "ko-KR",
-                "id": documentid(),
+                "id": doc(),
                 "components": [title, *self.components],
                 # di: 에디터 체류 통계 — st 는 체류 ms 의 근사치
                 "di": {"dif": False, "dio": [{"dis": "N", "dia": {"t": 0, "p": 0, "st": 3000, "sk": 0}}]},
             },
             "warnings": {
-                "urlImages": list(self.skippedurlimages),
-                "noUpload": list(self.skippednoupload),
+                "uris": list(self.uris),
+                "missing": list(self.missing),
             },
         }
 
@@ -561,77 +561,77 @@ class PayloadBuilder:
 # ---------------------------------------------------------------------------
 
 
-def converttext(builder: PayloadBuilder, component: Mapping[str, Any]) -> None:
+def text(builder: Builder, component: Mapping[str, Any]) -> None:
     builder.components.append(
         {
-            "id": seid(),
+            "id": make(),
             "layout": "default",
-            "value": paragraphs(component.get("value"), builder.font, builder.align),
+            "value": lines(component.get("value"), builder.font, builder.align),
             "@ctype": "text",
         }
     )
 
 
-def convertquotation(builder: PayloadBuilder, component: Mapping[str, Any]) -> None:
+def quotation(builder: Builder, component: Mapping[str, Any]) -> None:
     source = component.get("source")
     builder.components.append(
         {
-            "id": seid(),
+            "id": make(),
             "layout": component.get("layout") or "default",
-            "value": paragraphs(component.get("value"), builder.font, builder.align, True),
-            "source": paragraphs(source, builder.font, builder.align, True) if source else None,
-            "align": component.get("align") or builder.align or DEFAULTALIGN,
+            "value": lines(component.get("value"), builder.font, builder.align, True),
+            "source": lines(source, builder.font, builder.align, True) if source else None,
+            "align": component.get("align") or builder.align or ALIGN,
             "@ctype": "quotation",
         }
     )
 
 
-def convertsticker(builder: PayloadBuilder, component: Mapping[str, Any]) -> None:
+def sticker(builder: Builder, component: Mapping[str, Any]) -> None:
     pack = str(component.get("packCode") or "")
     seq = int(component.get("seq") or 0)
     thumbnail = component.get("thumbnail") or {}
     builder.components.append(
         {
-            "id": seid(),
+            "id": make(),
             "layout": "default",
-            "align": component.get("align") or builder.align or DEFAULTALIGN,
+            "align": component.get("align") or builder.align or ALIGN,
             "packCode": pack,
             "seq": seq,
             "thumbnail": {
                 # 쿼리 없는 원본 주소 — 편집기가 ``?type=`` 을 무조건 덧붙인다.
-                "src": stickersourceurl(pack, seq),
-                "width": thumbnail.get("width", DEFAULTSTICKERW),
-                "height": thumbnail.get("height", DEFAULTSTICKERH),
+                "src": origin(pack, seq),
+                "width": thumbnail.get("width", SPAN),
+                "height": thumbnail.get("height", TALL),
                 "@ctype": "thumbnail",
             },
-            "format": "animated" if isanimatedsticker(pack) else "normal",
+            "format": "animated" if animated(pack) else "normal",
             "@ctype": "sticker",
         }
     )
 
 
-def converttable(builder: PayloadBuilder, component: Mapping[str, Any]) -> None:
-    builder.components.append(tablecomponent(component, builder.font))
+def table(builder: Builder, component: Mapping[str, Any]) -> None:
+    builder.components.append(grid(component, builder.font))
 
 
-def convertmap(builder: PayloadBuilder, component: Mapping[str, Any]) -> None:
-    made = placesmapcomponent(component)
+def map(builder: Builder, component: Mapping[str, Any]) -> None:
+    made = places(component)
     if made:
         builder.components.append(made)
 
 
-def converthline(builder: PayloadBuilder, component: Mapping[str, Any]) -> None:
+def line(builder: Builder, component: Mapping[str, Any]) -> None:
     builder.components.append(
         {
-            "id": seid(),
+            "id": make(),
             "layout": component.get("layout") or "default",
-            "align": component.get("align") or builder.align or DEFAULTALIGN,
+            "align": component.get("align") or builder.align or ALIGN,
             "@ctype": "horizontalLine",
         }
     )
 
 
-def convertlink(builder: PayloadBuilder, component: Mapping[str, Any]) -> None:
+def link(builder: Builder, component: Mapping[str, Any]) -> None:
     found = builder.signs.get(str(component.get("link") or ""))
     sign = (found or {}).get("oglinkSign")
     if not sign:
@@ -640,7 +640,7 @@ def convertlink(builder: PayloadBuilder, component: Mapping[str, Any]) -> None:
     image = summary.get("image") or {}
     builder.components.append(
         {
-            "id": seid(),
+            "id": make(),
             "layout": component.get("layout") or "largeimage",
             "title": summary.get("title") or component.get("title") or "",
             "domain": summary.get("domain") or component.get("domain") or "",
@@ -656,32 +656,32 @@ def convertlink(builder: PayloadBuilder, component: Mapping[str, Any]) -> None:
             "description": summary.get("description") or component.get("description") or "",
             "video": False,
             "oglinkSign": sign,
-            "align": component.get("align") or builder.align or DEFAULTALIGN,
+            "align": component.get("align") or builder.align or ALIGN,
             "@ctype": "oglink",
         }
     )
 
 
 CONVERTERS = {
-    "text": converttext,
-    "quotation": convertquotation,
-    "sticker": convertsticker,
-    "table": converttable,
-    "placesMap": convertmap,
-    "horizontalLine": converthline,
-    "oglink": convertlink,
+    "text": text,
+    "quotation": quotation,
+    "sticker": sticker,
+    "table": table,
+    "placesMap": map,
+    "horizontalLine": line,
+    "oglink": link,
 }
 
 
-def topublishdocument(
+def build(
     document: Mapping[str, Any],
     *,
-    font: str | None = DEFAULTFONT,
-    align: str | None = DEFAULTALIGN,
+    font: str | None = FONT,
+    align: str | None = ALIGN,
     uploads: Mapping[str, Upload | Mapping[str, Any]] | None = None,
     signs: Mapping[str, Mapping[str, Any]] | None = None,
-    representid: str | None = UNSET,  # type: ignore[assignment]
-    allowurlimages: bool = False,
+    hero: str | None = NIL,  # type: ignore[assignment]
+    external: bool = False,
 ) -> dict[str, Any]:
     """발행용 문서로 옮겨 담는다.
 
@@ -691,20 +691,20 @@ def topublishdocument(
     기본값은 빼는 것 — 그런 사진은 블라이가 '히든'으로 세고, 제목 배경도 같은 이유로 만들지 않는다.
     뺐거나 못 올린 사진은 결과의 ``warnings`` 에 남는다.
     """
-    prepareduploads = {str(key): asupload(value) for key, value in (uploads or {}).items()}
-    builder = PayloadBuilder(
+    ready = {str(key): asupload(value) for key, value in (uploads or {}).items()}
+    builder = Builder(
         document,
         font=font,
         align=align,
-        uploads=prepareduploads,
+        uploads=ready,
         signs=dict(signs or {}),
-        representid=representid,
-        allowurlimages=allowurlimages,
+        hero=hero,
+        external=external,
     )
     return builder.build()
 
 
-def tablecomponent(component: Mapping[str, Any], font: str | None) -> dict[str, Any]:
+def grid(component: Mapping[str, Any], font: str | None) -> dict[str, Any]:
     """네이버 표 — table → rows(tableRow) → cells(tableCell) → value(paragraph)."""
     rows = []
     for row in component.get("rows") or []:
@@ -712,7 +712,7 @@ def tablecomponent(component: Mapping[str, Any], font: str | None) -> dict[str, 
         for cell in row.get("cells") or []:
             value = cell.get("value") or [{"nodes": [{"value": ""}]}]
             item: dict[str, Any] = {
-                "id": seid(),
+                "id": make(),
                 "colSpan": int(cell.get("colSpan") or 1),
                 "rowSpan": int(cell.get("rowSpan") or 1),
             }
@@ -722,12 +722,12 @@ def tablecomponent(component: Mapping[str, Any], font: str | None) -> dict[str, 
                 item["height"] = float(cell["height"])
             if cell.get("backgroundColor"):
                 item["backgroundColor"] = str(cell["backgroundColor"]).lower()
-            item["value"] = paragraphs(value, font, None)
+            item["value"] = lines(value, font, None)
             item["@ctype"] = "tableCell"
             cells.append(item)
-        rows.append({"id": seid(), "cells": cells, "@ctype": "tableRow"})
+        rows.append({"id": make(), "cells": cells, "@ctype": "tableRow"})
     out: dict[str, Any] = {
-        "id": seid(),
+        "id": make(),
         "layout": component.get("layout") or "default",
         "width": 100,
         "rows": rows,

@@ -32,22 +32,22 @@ from pathlib import Path
 from typing import Any, Iterable, Mapping
 
 from . import blocks
-from .registry import BlockRegistry, defaultregistry
-from ..errors import ComponentError
+from .registry import Registry, default
+from ..errors import Fault
 
-TEMPLATEDIRNAME = ".components/templates"
-BUILTINPACKAGE = "components.presets"
+FOLDER = ".components/templates"
+PACKAGE = "components.presets"
 
 
-class TemplateError(ComponentError, ValueError):
+class Error(Fault, ValueError):
     """템플릿이 잘못됐을 때."""
 
-    code = "TEMPLATEINVALID"
+    code = "template"
     exitcode = 2
 
 
 @dataclass
-class BlockSpec:
+class Spec:
     """블럭 하나의 뜻 — 종류 + 고정값(모양·문구·주소·표)."""
 
     type: str
@@ -61,14 +61,14 @@ class BlockSpec:
 
     @classmethod
     def parse(cls, item: Any) -> "BlockSpec":
-        if isinstance(item, BlockSpec):
+        if isinstance(item, Spec):
             return item
         if isinstance(item, str):
-            slot, pinned = blocks.parseslot(item)
+            slot, pinned = blocks.parse(item)
             return cls(type=slot, pinned=pinned)
         if isinstance(item, Mapping):
             raw = item.get("slot")
-            slot, pinned = blocks.parseslot(raw) if raw else (None, None)
+            slot, pinned = blocks.parse(raw) if raw else (None, None)
             kind = str(item.get("type") or slot or "text")
             known = {"type", "slot", "pinned", "align", "style", "text", "url", "rows"}
             return cls(
@@ -81,13 +81,13 @@ class BlockSpec:
                 rows=item.get("rows"),
                 options={key: value for key, value in item.items() if key not in known},
             )
-        raise TemplateError(f"블럭 정의는 문자열이거나 사전이어야 합니다: {item!r}")
+        raise Error(f"블럭 정의는 문자열이거나 사전이어야 합니다: {item!r}")
 
     def slot(self) -> str:
         """다시 슬롯 문자열로 — ``text(head)``."""
         return f"{self.type}({self.pinned})" if self.pinned else self.type
 
-    def tomapping(self) -> dict[str, Any]:
+    def dump(self) -> dict[str, Any]:
         out: dict[str, Any] = {"type": self.type}
         if self.pinned:
             out["pinned"] = self.pinned
@@ -110,40 +110,40 @@ class Template:
     """텍스트로 적은 뼈대 하나."""
 
     name: str
-    blocks: list[BlockSpec]
+    blocks: list[Spec]
     description: str = ""
-    textstyle: dict[str, Any] = field(default_factory=dict)
+    sheet: dict[str, Any] = field(default_factory=dict)
     title: str = ""
     defaults: dict[str, Any] = field(default_factory=dict)
     version: int = 1
 
     # -- 읽기·쓰기 ---------------------------------------------------------
     @classmethod
-    def frommapping(cls, data: Mapping[str, Any], *, name: str | None = None) -> "Template":
+    def read(cls, data: Mapping[str, Any], *, name: str | None = None) -> "Template":
         if "template" in data and isinstance(data["template"], Mapping):
             data = data["template"]
-        rawblocks = data.get("blocks")
-        if not isinstance(rawblocks, list) or not rawblocks:
-            raise TemplateError("템플릿에 'blocks' 목록이 필요합니다")
+        items = data.get("blocks")
+        if not isinstance(items, list) or not items:
+            raise Error("템플릿에 'blocks' 목록이 필요합니다")
         return cls(
             name=str(data.get("name") or name or "unnamed"),
-            blocks=[BlockSpec.parse(item) for item in rawblocks],
+            blocks=[Spec.parse(item) for item in items],
             description=str(data.get("description") or ""),
-            textstyle=dict(data.get("textStyle") or data.get("textstyle") or {}),
+            sheet=dict(data.get("textStyle") or data.get("textstyle") or {}),
             title=str(data.get("title") or ""),
             defaults=dict(data.get("defaults") or {}),
             version=int(data.get("version") or 1),
         )
 
-    def tomapping(self) -> dict[str, Any]:
+    def dump(self) -> dict[str, Any]:
         return {
             "name": self.name,
             "description": self.description,
             "version": self.version,
-            "textStyle": dict(self.textstyle),
+            "textStyle": dict(self.sheet),
             **({"title": self.title} if self.title else {}),
             **({"defaults": dict(self.defaults)} if self.defaults else {}),
-            "blocks": [spec.tomapping() for spec in self.blocks],
+            "blocks": [spec.dump() for spec in self.blocks],
         }
 
     @classmethod
@@ -152,26 +152,26 @@ class Template:
         if isinstance(source, Template):
             return source
         if isinstance(source, (list, tuple)):
-            return cls.frommapping({"name": name or "inline", "blocks": list(source)}, name=name)
+            return cls.read({"name": name or "inline", "blocks": list(source)}, name=name)
         if isinstance(source, Mapping):
-            return cls.frommapping(source, name=name)
+            return cls.read(source, name=name)
         text = str(source)
         path = Path(text)
         if path.exists():
-            return cls.fromfile(path)
-        builtin = builtintemplates()
+            return cls.file(path)
+        builtin = builtins()
         if text in builtin:
             return builtin[text]
-        user = templatesdir() / text
+        user = home() / text
         for candidate in (user, user.with_suffix(".yaml"), user.with_suffix(".json")):
             if candidate.exists():
-                return cls.fromfile(candidate)
-        raise TemplateError(
+                return cls.file(candidate)
+        raise Error(
             f"템플릿을 찾을 수 없습니다: '{text}' — 내장: {', '.join(sorted(builtin))}"
         )
 
     @classmethod
-    def fromfile(cls, path: Path) -> "Template":
+    def file(cls, path: Path) -> "Template":
         raw = path.read_text(encoding="utf-8")
         if path.suffix.lower() in (".yaml", ".yml"):
             import yaml
@@ -180,13 +180,13 @@ class Template:
         else:
             data = json.loads(raw)
         if not isinstance(data, Mapping):
-            raise TemplateError(f"템플릿 파일이 사전이 아닙니다: {path}")
-        return cls.frommapping(data, name=str(data.get("name") or path.stem))
+            raise Error(f"템플릿 파일이 사전이 아닙니다: {path}")
+        return cls.read(data, name=str(data.get("name") or path.stem))
 
-    def save(self, path: str | Path | None = None, *, touserdir: bool = False) -> Path:
+    def save(self, path: str | Path | None = None, *, folder: bool = False) -> Path:
         """YAML(또는 .json)로 저장. 경로를 안 주면 사용자 템플릿 폴더에 저장한다."""
         if path is None:
-            target = templatesdir() / f"{self.name}.yaml"
+            target = home() / f"{self.name}.yaml"
         else:
             target = Path(path)
             if target.is_dir() or target.suffix == "":
@@ -195,15 +195,15 @@ class Template:
         if target.suffix.lower() in (".yaml", ".yml"):
             import yaml
 
-            target.write_text(yaml.safe_dump(self.tomapping(), allow_unicode=True, sort_keys=False), encoding="utf-8")
+            target.write_text(yaml.safe_dump(self.dump(), allow_unicode=True, sort_keys=False), encoding="utf-8")
         else:
-            target.write_text(json.dumps(self.tomapping(), ensure_ascii=False, indent=2), encoding="utf-8")
+            target.write_text(json.dumps(self.dump(), ensure_ascii=False, indent=2), encoding="utf-8")
         return target
 
     # -- 검사 --------------------------------------------------------------
-    def validate(self, registry: BlockRegistry | None = None) -> list[str]:
+    def validate(self, registry: Registry | None = None) -> list[str]:
         """쓸 수 있는 템플릿인지 본다 — 문제 목록을 돌려준다(비면 정상)."""
-        registry = registry or defaultregistry()
+        registry = registry or default()
         problems: list[str] = []
         if not self.name:
             problems.append("템플릿 이름이 비었습니다")
@@ -214,7 +214,7 @@ class Template:
                 problems.append(f"{index + 1}번째 블럭: 등록되지 않은 종류 '{spec.type}'")
             if spec.type == "line" and spec.pinned and not spec.pinned.startswith("line"):
                 problems.append(f"{index + 1}번째 블럭: 구분선 모양은 line1~line9 입니다 ('{spec.pinned}')")
-            if spec.type == "text" and spec.pinned and spec.pinned not in blocks.STYLEDLINEPINS:
+            if spec.type == "text" and spec.pinned and spec.pinned not in blocks.PINS:
                 problems.append(f"{index + 1}번째 블럭: text 의 고정값은 head/section 입니다 ('{spec.pinned}')")
         if not any(spec.type == "text" for spec in self.blocks):
             problems.append("본문 블럭(text)이 하나도 없습니다")
@@ -230,34 +230,34 @@ class Template:
 # ---------------------------------------------------------------------------
 
 
-def templatesdir() -> Path:
+def home() -> Path:
     """사용자 템플릿 폴더 — ``~/.components/templates``."""
-    return Path.home() / TEMPLATEDIRNAME
+    return Path.home() / FOLDER
 
 
-def readbuiltin(name: str) -> Template:
-    path = resources.files(BUILTINPACKAGE).joinpath(f"{name}.yaml")
+def read(name: str) -> Template:
+    path = resources.files(PACKAGE).joinpath(f"{name}.yaml")
     import yaml
 
     data = yaml.safe_load(path.read_text(encoding="utf-8"))
-    return Template.frommapping(data, name=name)
+    return Template.read(data, name=name)
 
 
-BUILTINNAMES = ("review", "info", "place", "simple")
-builtincache: dict[str, Template] | None = None
+NAMES = ("review", "info", "place", "simple")
+cache: dict[str, Template] | None = None
 
 
-def builtintemplates() -> dict[str, Template]:
-    global builtincache
-    if builtincache is None:
-        builtincache = {name: readbuiltin(name) for name in BUILTINNAMES}
-    return builtincache
+def builtins() -> dict[str, Template]:
+    global cache
+    if cache is None:
+        cache = {name: read(name) for name in NAMES}
+    return cache
 
 
-def listtemplates() -> list[dict[str, Any]]:
+def names() -> list[dict[str, Any]]:
     """내장 + 사용자 템플릿 목록."""
     out: list[dict[str, Any]] = []
-    for name, template in builtintemplates().items():
+    for name, template in builtins().items():
         out.append(
             {
                 "name": name,
@@ -267,12 +267,12 @@ def listtemplates() -> list[dict[str, Any]]:
                 "path": None,
             }
         )
-    folder = templatesdir()
+    folder = home()
     if folder.exists():
         seen = set()
         for path in sorted(folder.glob("*.y*ml")) + sorted(folder.glob("*.json")):
             try:
-                template = Template.fromfile(path)
+                template = Template.file(path)
             except Exception as error:  # noqa: BLE001 — 깨진 파일 하나가 목록을 막지 않게
                 out.append({"name": path.stem, "source": str(path), "error": str(error), "blocks": 0})
                 continue
@@ -289,13 +289,13 @@ def listtemplates() -> list[dict[str, Any]]:
     return out
 
 
-def savetemplate(template: Template | Mapping[str, Any], path: str | Path | None = None) -> Path:
+def save(template: Template | Mapping[str, Any], path: str | Path | None = None) -> Path:
     """템플릿 저장 — 사전을 주면 템플릿으로 바꿔 저장한다."""
-    item = template if isinstance(template, Template) else Template.frommapping(template)
+    item = template if isinstance(template, Template) else Template.read(template)
     return item.save(path)
 
 
-def mergestyles(*styles: Mapping[str, Any] | None) -> dict[str, Any]:
+def merge(*styles: Mapping[str, Any] | None) -> dict[str, Any]:
     """여러 textStyle 을 앞에서 뒤로 덮어 합친다(뒤가 우선)."""
     out: dict[str, Any] = {}
     for style in styles:
@@ -304,5 +304,5 @@ def mergestyles(*styles: Mapping[str, Any] | None) -> dict[str, Any]:
     return out
 
 
-def validatemany(templates: Iterable[Template], registry: BlockRegistry | None = None) -> dict[str, list[str]]:
+def validate(templates: Iterable[Template], registry: Registry | None = None) -> dict[str, list[str]]:
     return {template.name: template.validate(registry) for template in templates}

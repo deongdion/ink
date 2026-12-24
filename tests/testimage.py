@@ -31,7 +31,7 @@ def readexif(path: Path) -> dict:
         }
 
 
-def pixeldistance(a: Path, b: Path) -> dict[str, float]:
+def diff(a: Path, b: Path) -> dict[str, float]:
     with Image.open(a) as ia, Image.open(b) as ib:
         left = ia.convert("RGB").resize((128, 128), Image.BILINEAR)
         right = ib.convert("RGB").resize((128, 128), Image.BILINEAR)
@@ -78,12 +78,12 @@ def sources(tmp_path: Path) -> list[Path]:
     return out
 
 
-def testnaturalfilenamepatterns() -> None:
+def testpattern() -> None:
     rng = random.Random(1)
     names = set()
     for index in range(40):
-        device = images.pickdevice(rng)
-        name = images.naturalname(device, images.sessiontime(rng), rng)
+        device = images.pick(rng)
+        name = images.label(device, images.clock(rng), rng)
         assert "_" not in name
         names.add(name[:3])
         assert name.endswith(".jpg")
@@ -91,34 +91,34 @@ def testnaturalfilenamepatterns() -> None:
     assert "IMG" in names or "DSC" in names
 
 
-def testsanitizechangespixelsandaddscameraexif(sources: list[Path], tmp_path: Path) -> None:
-    result = images.sanitizefile(sources[0], tmp_path / "out", kind="body", seed=3)
-    distance = pixeldistance(sources[0], Path(result.path))
-    assert distance["changedratio"] > 0.5, distance
-    assert distance["meanabs"] > 1.0, distance
+def testinformation(sources: list[Path], tmp_path: Path) -> None:
+    result = images.clean(sources[0], tmp_path / "out", kind="body", seed=3)
+    gap = diff(sources[0], Path(result.path))
+    assert gap["changedratio"] > 0.5, gap
+    assert gap["meanabs"] > 1.0, gap
     exif = readexif(Path(result.path))
     assert exif["Make"] and exif["Model"]
     assert exif["DateTimeOriginal"]
     assert exif["gps"] is False
-    assert result.exiftags >= 5
+    assert result.tags >= 5
     with Image.open(result.path) as image:
         assert image.format == "JPEG"
         assert image.size == (result.width, result.height)
     assert result.width != result.height  # 본문은 정사각 고정이 아니다
 
 
-def testthumbnailstayssquare(sources: list[Path], tmp_path: Path) -> None:
-    result = images.sanitizefile(sources[0], tmp_path / "thumb", kind="thumb", seed=5)
+def testsquare(sources: list[Path], tmp_path: Path) -> None:
+    result = images.clean(sources[0], tmp_path / "thumb", kind="thumb", seed=5)
     assert abs(result.width - result.height) <= 0, (result.width, result.height)
     assert 990 <= result.width <= 1090
 
 
-def testthreerunsdifferinnamesizeandmetadata(sources: list[Path], tmp_path: Path) -> None:
-    runs = [images.sanitizepost(sources, tmp_path / f"run{index}", thumbindex=0, seed=20 + index)
+def testcontact(sources: list[Path], tmp_path: Path) -> None:
+    runs = [images.batch(sources, tmp_path / f"run{index}", thumb=0, seed=20 + index)
             for index in range(3)]
     names = [image.name for run in runs for image in run]
     assert len(set(names)) == len(names), names
-    devices = {(run[0].device, run[0].takenat) for run in runs}
+    devices = {(run[0].device, run[0].taken) for run in runs}
     assert len(devices) == 3
     sizes = {(image.width, image.height) for run in runs for image in run[1:]}
     assert len(sizes) == 6, sizes
@@ -130,39 +130,39 @@ def testthreerunsdifferinnamesizeandmetadata(sources: list[Path], tmp_path: Path
     assert max(distances) >= 2, distances
 
 
-def testpostkeepsonedeviceandonesession(sources: list[Path], tmp_path: Path) -> None:
-    results = images.sanitizepost(sources, tmp_path / "session", thumbindex=0, seed=9)
+def testsession(sources: list[Path], tmp_path: Path) -> None:
+    results = images.batch(sources, tmp_path / "session", thumb=0, seed=9)
     assert len(results) == 3
     makes = {readexif(Path(item.path))["Make"] for item in results}
     models = {readexif(Path(item.path))["Model"] for item in results}
     assert len(makes) == 1 and len(models) == 1
     dates = sorted(readexif(Path(item.path))["DateTimeOriginal"] for item in results)
     assert dates[0] <= dates[-1]
-    assert len({item.takenat[:10] for item in results}) == 1
+    assert len({item.taken[:10] for item in results}) == 1
 
 
-def testratiopoolvaries(tmp_path: Path, sources: list[Path]) -> None:
+def testvaries(tmp_path: Path, sources: list[Path]) -> None:
     rng = random.Random(4)
-    ratios = [images.targetsize("body", rng, key) for key in images.BODYSIZES]
-    for (width, height), key in zip(ratios, images.BODYSIZES):
-        expectw, expecth = images.BODYSIZES[key]
-        assert abs(width - expectw) <= 12 and abs(height - expecth) <= 12
-        assert abs(width / height - expectw / expecth) < 0.05
+    ratios = [images.frame("body", rng, key) for key in images.SIZES]
+    for (width, height), key in zip(ratios, images.SIZES):
+        wide, high = images.SIZES[key]
+        assert abs(width - wide) <= 12 and abs(height - high) <= 12
+        assert abs(width / height - wide / high) < 0.05
 
 
-def testexiffallbackwithoutpiexif(sources: list[Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def testbusiness(sources: list[Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """piexif 가 없는 환경에서도 EXIF 를 직접 써서 붙인다."""
     monkeypatch.setattr(images, "piexif", None)
-    result = images.sanitizefile(sources[0], tmp_path / "fallback", kind="body", seed=8)
+    result = images.clean(sources[0], tmp_path / "fallback", kind="body", seed=8)
     exif = readexif(Path(result.path))
     assert exif["Make"] and exif["Model"]
     assert exif["DateTimeOriginal"]
     assert exif["gps"] is False
-    assert result.exiftags >= 5
+    assert result.tags >= 5
 
 
-def testseedisreproducible(sources: list[Path], tmp_path: Path) -> None:
-    first = images.sanitizepost(sources, tmp_path / "a", thumbindex=0, seed=77)
-    second = images.sanitizepost(sources, tmp_path / "b", thumbindex=0, seed=77)
+def testonline(sources: list[Path], tmp_path: Path) -> None:
+    first = images.batch(sources, tmp_path / "a", thumb=0, seed=77)
+    second = images.batch(sources, tmp_path / "b", thumb=0, seed=77)
     assert [item.name for item in first] == [item.name for item in second]
     assert [item.width for item in first] == [item.width for item in second]

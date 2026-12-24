@@ -1,7 +1,7 @@
 name: place
 description: 장소 소개 — 지도 → 사진 → 기본 정보 표 → 총평
 version: 1
-textStyle: {}
+style: {}
 blocks:
   - text(head)
   - map

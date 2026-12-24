@@ -1,19 +1,19 @@
-  window.nbBridge = {
+  window.pen = {
     version: VERSION,
     probe: probe,
     dismiss: dismiss,
-    modelImages: modelImages,
-    allComponents: allComponents,
-    titleText: titleText,
-    pasteImage: pasteImage,
-    uploadBatch: uploadBatch,
-    replaceDocument: replaceDocument,
-    stage: stageDocument,
-    newId: newId,
-    dialogOpen: dialogOpen,
-    dialogSnapshot: dialogSnapshot,
-    dialogStep: editorDialogStep,
-    runDialog: runDialog,
-    saveDraft: saveDraft
+    models: models,
+    parts: parts,
+    title: title,
+    paste: paste,
+    upload: upload,
+    fill: fill,
+    stage: stage,
+    mint: mint,
+    opened: opened,
+    snapshot: snapshot,
+    step: handle,
+    dialog: dialog,
+    draft: draft
   };
   return VERSION;

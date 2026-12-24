@@ -18,45 +18,45 @@ import os
 import sys
 from pathlib import Path
 
-ENVSESSIONFILE = "NB_SESSION_FILE"
-ENVPCTOKEN = "PC_AGENT_TOKEN"
+SESSION = "NB_SESSION_FILE"
+TOKEN = "PC_AGENT_TOKEN"
 
-DEFAULTPCURL = "https://pc.rockp.in"
-DEFAULTREMOTEROOT = "blogauto"
-DEFAULTRECEIVERPORT = 8766
+URL = "https://pc.rockp.in"
+ROOT = "blogauto"
+PORT = 8766
 
-SESSIONDIRNAME = "nbcomponents"
-SESSIONFILENAME = "state.json"
-METAFILENAME = "meta.json"
-TOKENFILENAME = "receivertoken"
+DIR = "nbcomponents"
+STATE = "state.json"
+META = "meta.json"
+PAIR = "token"
 
 
-def localdatadir() -> Path:
+def home() -> Path:
     """Per-user data folder — holds the session file and the receiver token."""
     if sys.platform == "win32":
         base = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
-        return Path(base) / SESSIONDIRNAME
+        return Path(base) / DIR
     base = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
-    return Path(base) / SESSIONDIRNAME
+    return Path(base) / DIR
 
 
-def defaultsessionpath(sessionfile: str | Path | None = None) -> Path:
+def path(session: str | Path | None = None) -> Path:
     """Session file path: explicit argument > ``NB_SESSION_FILE`` > platform default."""
-    if sessionfile:
-        return Path(sessionfile).expanduser()
-    env = (os.environ.get(ENVSESSIONFILE) or "").strip()
+    if session:
+        return Path(session).expanduser()
+    env = (os.environ.get(SESSION) or "").strip()
     if env:
         return Path(env).expanduser()
-    return localdatadir() / SESSIONFILENAME
+    return home() / STATE
 
 
-def defaulttokenpath() -> Path:
+def pair() -> Path:
     """Receiver pairing token file in the user data folder."""
-    return localdatadir() / TOKENFILENAME
+    return home() / PAIR
 
 
-def pctoken(token: str | None = None) -> str:
+def token(token: str | None = None) -> str:
     """PC agent token: explicit argument > ``PC_AGENT_TOKEN`` > empty string."""
     if token is not None:
         return str(token).strip()
-    return (os.environ.get(ENVPCTOKEN) or "").strip()
+    return (os.environ.get(TOKEN) or "").strip()

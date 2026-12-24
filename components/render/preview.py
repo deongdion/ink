@@ -12,7 +12,7 @@ from typing import Any, Mapping
 from ..content import blocks, publishform, tables
 from ..content.theme import Theme
 
-SIZEPX = {
+SIZES = {
     "fs11": 11,
     "fs13": 13,
     "fs15": 15,
@@ -25,25 +25,25 @@ SIZEPX = {
     "fs38": 38,
 }
 
-FONTSTACK = {
+STACK = {
     "nanumsquare": '"NanumSquare", "NanumSquareNeo", "Malgun Gothic", sans-serif',
     "nanumgothic": '"NanumGothic", "Malgun Gothic", sans-serif',
 }
 
-LINEHEIGHT = {"line1": 1, "line2": 2, "line3": 3, "line4": 4, "line5": 1, "line6": 2, "line7": 3, "line8": 4, "line9": 6}
+HEIGHTS = {"line1": 1, "line2": 2, "line3": 3, "line4": 4, "line5": 1, "line6": 2, "line7": 3, "line8": 4, "line9": 6}
 
 
 def esc(value: Any) -> str:
     return html.escape(str(value or ""), quote=True)
 
 
-def renderstyle(style: Mapping[str, Any] | None, theme: Theme) -> str:
+def rules(style: Mapping[str, Any] | None, theme: Theme) -> str:
     style = style or {}
     css = []
     if style.get("fontFamily"):
-        css.append(f"font-family:{FONTSTACK.get(str(style['fontFamily']), str(style['fontFamily']))}")
-    if style.get("fontSizeCode") in SIZEPX:
-        css.append(f"font-size:{SIZEPX[style['fontSizeCode']]}px")
+        css.append(f"font-family:{STACK.get(str(style['fontFamily']), str(style['fontFamily']))}")
+    if style.get("fontSizeCode") in SIZES:
+        css.append(f"font-size:{SIZES[style['fontSizeCode']]}px")
     if style.get("color"):
         css.append(f"color:{style['color']}")
     if style.get("backgroundColor"):
@@ -59,13 +59,13 @@ def renderstyle(style: Mapping[str, Any] | None, theme: Theme) -> str:
     return ";".join(css)
 
 
-def renderparagraph(paragraph: Mapping[str, Any], theme: Theme) -> str:
+def block(paragraph: Mapping[str, Any], theme: Theme) -> str:
     align = (paragraph.get("style") or {}).get("align")
     css = f"text-align:{align};" if align else ""
     nodes = []
     for node in paragraph.get("nodes") or []:
         value = esc(node.get("value"))
-        style = renderstyle(node.get("style"), theme)
+        style = rules(node.get("style"), theme)
         if value == "" and not style:
             value = "&nbsp;"
         link = (node.get("link") or {}).get("url")
@@ -78,9 +78,9 @@ def renderparagraph(paragraph: Mapping[str, Any], theme: Theme) -> str:
     return f'<p style="{css}">{"".join(nodes) or "&nbsp;"}</p>'
 
 
-def renderimage(component: Mapping[str, Any], theme: Theme) -> str:
+def figure(component: Mapping[str, Any], theme: Theme) -> str:
     src = str(component.get("src") or "")
-    align = str(component.get("align") or theme.imagealign)
+    align = str(component.get("align") or theme.figure)
     width = int(component.get("width") or 0)
     height = int(component.get("height") or 0)
     size = ""
@@ -95,11 +95,11 @@ def renderimage(component: Mapping[str, Any], theme: Theme) -> str:
         )
     caption = ""
     if component.get("caption"):
-        caption = f'<div style="font-size:{SIZEPX[theme.notesize]}px;color:{theme.mutedcolor};margin-top:6px">{esc(component["caption"])}</div>'
+        caption = f'<div style="font-size:{SIZES[theme.note]}px;color:{theme.muted};margin-top:6px">{esc(component["caption"])}</div>'
     return f'<div style="text-align:{align};margin:22px 0">{picture}{caption}</div>'
 
 
-def imagegroup(component: Mapping[str, Any], theme: Theme) -> str:
+def group(component: Mapping[str, Any], theme: Theme) -> str:
     cells = []
     for image in component.get("images") or []:
         src = str(image.get("src") or "")
@@ -123,16 +123,16 @@ def table(component: Mapping[str, Any], theme: Theme) -> str:
                 spans += f' colspan="{int(cell["colSpan"])}"'
             if int(cell.get("rowSpan") or 1) > 1:
                 spans += f' rowspan="{int(cell["rowSpan"])}"'
-            bg = cell.get("backgroundColor") or (theme.tableheaderbg if index == 0 else "#ffffff")
+            bg = cell.get("backgroundColor") or (theme.bar if index == 0 else "#ffffff")
             width = f'width:{cell.get("width")}%;' if cell.get("width") else ""
-            body = "".join(renderparagraph(paragraph, theme) for paragraph in cell.get("value") or [])
+            body = "".join(block(paragraph, theme) for paragraph in cell.get("value") or [])
             cells.append(
-                f'<td{spans} style="{width}border:1px solid {theme.tablebordercolor};background:{bg};'
-                f'padding:10px 12px;height:{theme.tablecellheight}px;vertical-align:middle">{body}</td>'
+                f'<td{spans} style="{width}border:1px solid {theme.border};background:{bg};'
+                f'padding:10px 12px;height:{theme.height}px;vertical-align:middle">{body}</td>'
             )
         rows.append(f"<tr>{''.join(cells)}</tr>")
     return (
-        f'<table style="width:100%;border-collapse:collapse;margin:22px 0;font-size:{SIZEPX[theme.bodysize]}px">'
+        f'<table style="width:100%;border-collapse:collapse;margin:22px 0;font-size:{SIZES[theme.body]}px">'
         f'<tbody>{"".join(rows)}</tbody></table>'
     )
 
@@ -140,23 +140,23 @@ def table(component: Mapping[str, Any], theme: Theme) -> str:
 def quotation(component: Mapping[str, Any], theme: Theme) -> str:
     layout = str(component.get("layout") or "quotationline")
     align = str(component.get("align") or "left")
-    body = "".join(renderparagraph(paragraph, theme) for paragraph in component.get("value") or [])
-    border = f"border-left:3px solid {theme.tablebordercolor};padding-left:16px" if "line" in layout else f"border:1px solid {theme.tablebordercolor};padding:16px 18px"
+    body = "".join(block(paragraph, theme) for paragraph in component.get("value") or [])
+    border = f"border-left:3px solid {theme.border};padding-left:16px" if "line" in layout else f"border:1px solid {theme.border};padding:16px 18px"
     return f'<blockquote style="{border};margin:24px 0;text-align:{align};background:#fbfbfb">{body}</blockquote>'
 
 
 def line(component: Mapping[str, Any], theme: Theme) -> str:
     layout = str(component.get("layout") or "line5")
-    thickness = LINEHEIGHT.get(layout, 1)
+    thickness = HEIGHTS.get(layout, 1)
     style = "border:0;margin:28px 0;"
     if layout in ("line1", "line2", "line3", "line4"):
-        style += f"border-top:{thickness}px dashed {theme.tablebordercolor};"
+        style += f"border-top:{thickness}px dashed {theme.border};"
     else:
-        style += f"border-top:{thickness}px solid {theme.tablebordercolor};"
+        style += f"border-top:{thickness}px solid {theme.border};"
     return f'<hr style="{style}">'
 
 
-def mapview(component: Mapping[str, Any], theme: Theme) -> str:
+def map(component: Mapping[str, Any], theme: Theme) -> str:
     places = component.get("places") or []
     if not places:
         return ""
@@ -168,50 +168,50 @@ def mapview(component: Mapping[str, Any], theme: Theme) -> str:
         else '<div style="height:160px;background:#f0f2f3;display:flex;align-items:center;justify-content:center;color:#5f6b7b">지도</div>'
     )
     return (
-        f'<div style="border:1px solid {theme.tablebordercolor};border-radius:4px;overflow:hidden;margin:22px 0">'
+        f'<div style="border:1px solid {theme.border};border-radius:4px;overflow:hidden;margin:22px 0">'
         f"{picture}"
-        f'<div style="padding:12px 14px"><div style="font-weight:700;color:{theme.textcolor}">{esc(place.get("name"))}</div>'
-        f'<div style="font-size:{SIZEPX[theme.notesize]}px;color:{theme.mutedcolor}">{esc(place.get("address"))}</div></div></div>'
+        f'<div style="padding:12px 14px"><div style="font-weight:700;color:{theme.ink}">{esc(place.get("name"))}</div>'
+        f'<div style="font-size:{SIZES[theme.note]}px;color:{theme.muted}">{esc(place.get("address"))}</div></div></div>'
     )
 
 
-def oglink(component: Mapping[str, Any], theme: Theme) -> str:
+def link(component: Mapping[str, Any], theme: Theme) -> str:
     thumb = (component.get("thumbnail") or {}).get("src") if isinstance(component.get("thumbnail"), Mapping) else None
     picture = f'<img src="{esc(thumb)}" alt="" style="width:120px;height:90px;object-fit:cover;border-radius:4px">' if thumb else ""
     return (
         f'<a href="{esc(component.get("link"))}" target="_blank" rel="noreferrer" '
-        f'style="display:flex;gap:14px;border:1px solid {theme.tablebordercolor};border-radius:6px;padding:12px;'
+        f'style="display:flex;gap:14px;border:1px solid {theme.border};border-radius:6px;padding:12px;'
         f'margin:22px 0;text-decoration:none;color:inherit">{picture}'
-        f'<div><div style="font-weight:700;color:{theme.textcolor}">{esc(component.get("title"))}</div>'
-        f'<div style="font-size:{SIZEPX[theme.notesize]}px;color:{theme.mutedcolor}">{esc(component.get("domain"))}</div>'
-        f'<div style="font-size:{SIZEPX[theme.notesize]}px;color:{theme.mutedcolor}">{esc(component.get("description"))}</div></div></a>'
+        f'<div><div style="font-weight:700;color:{theme.ink}">{esc(component.get("title"))}</div>'
+        f'<div style="font-size:{SIZES[theme.note]}px;color:{theme.muted}">{esc(component.get("domain"))}</div>'
+        f'<div style="font-size:{SIZES[theme.note]}px;color:{theme.muted}">{esc(component.get("description"))}</div></div></a>'
     )
 
 
 def sticker(component: Mapping[str, Any]) -> str:
     src = (component.get("thumbnail") or {}).get("src")
     if not src:
-        src = blocks.stickerurl(str(component.get("packCode") or ""), int(component.get("seq") or 0), sized=True)
+        src = blocks.sticker(str(component.get("packCode") or ""), int(component.get("seq") or 0), sized=True)
     return f'<div style="text-align:center;margin:20px 0"><img src="{esc(src)}" alt="" style="width:185px;height:auto"></div>'
 
 
-def rendercomponent(component: Mapping[str, Any], theme: Theme) -> str:
+def paint(component: Mapping[str, Any], theme: Theme) -> str:
     ctype = component.get("@ctype")
     if ctype == "documentTitle":
-        title = "".join(renderparagraph(paragraph, theme) for paragraph in component.get("title") or [])
+        title = "".join(block(paragraph, theme) for paragraph in component.get("title") or [])
         background = ""
         image = ((component.get("background") or {}).get("image") or {}).get("src")
         if image:
             background = f'background-image:linear-gradient(rgba(0,0,0,.35),rgba(0,0,0,.35)),url("{esc(image)}");background-size:cover;background-position:center;color:#fff;padding:48px 24px;border-radius:6px;'
         return f'<h1 style="font-size:30px;line-height:1.35;margin:0 0 28px;{background}">{title}</h1>'
     if ctype == "text":
-        return f'<div style="margin:0 0 18px">{"".join(renderparagraph(p, theme) for p in component.get("value") or [])}</div>'
+        return f'<div style="margin:0 0 18px">{"".join(block(p, theme) for p in component.get("value") or [])}</div>'
     if ctype == "image":
-        return renderimage(component, theme)
+        return figure(component, theme)
     if ctype == "imageGroup":
-        return imagegroup(component, theme)
+        return group(component, theme)
     if ctype == "imageStrip":
-        return imagegroup(component, theme)
+        return group(component, theme)
     if ctype == "table":
         return table(component, theme)
     if ctype == "quotation":
@@ -219,33 +219,33 @@ def rendercomponent(component: Mapping[str, Any], theme: Theme) -> str:
     if ctype == "horizontalLine":
         return line(component, theme)
     if ctype == "placesMap":
-        return mapview(component, theme)
+        return map(component, theme)
     if ctype == "oglink":
-        return oglink(component, theme)
+        return link(component, theme)
     if ctype == "sticker":
         return sticker(component)
     return ""
 
 
-def renderbody(document: Mapping[str, Any], theme: Theme | None = None) -> str:
+def article(document: Mapping[str, Any], theme: Theme | None = None) -> str:
     theme = theme or Theme.default()
     parts = []
     for component in document.get("components") or []:
         if component.get("@ctype") == "documentTitle":
             continue
-        parts.append(rendercomponent(component, theme))
+        parts.append(paint(component, theme))
     return "\n".join(part for part in parts if part)
 
 
-def previewhtml(
+def page(
     document: Mapping[str, Any],
     *,
     theme: Theme | str | Mapping[str, Any] | None = None,
     title: str | None = None,
-    maxwidth: int = 760,
+    limit: int = 760,
 ) -> str:
     """문서 전체를 HTML 한 장으로 — 브라우저에서 열면 글이 보인다."""
-    themeobj = theme if isinstance(theme, Theme) else Theme.load(theme)
+    palette = theme if isinstance(theme, Theme) else Theme.load(theme)
     heading = title
     if heading is None:
         for component in document.get("components") or []:
@@ -256,8 +256,8 @@ def previewhtml(
                     for node in paragraph.get("nodes") or []
                 )
                 break
-    body = renderbody(document, themeobj)
-    font = FONTSTACK.get(themeobj.fontfamily, themeobj.fontfamily)
+    body = article(document, palette)
+    font = STACK.get(palette.font, palette.font)
     return f"""<!doctype html>
 <html lang="ko">
 <head>
@@ -266,36 +266,36 @@ def previewhtml(
 <title>{esc(heading or "미리보기")}</title>
 <style>
   :root {{ color-scheme: light; }}
-  body {{ margin:0; background:#f5f6f7; color:{themeobj.textcolor};
+  body {{ margin:0; background:#f5f6f7; color:{palette.ink};
          font-family:{font}; -webkit-font-smoothing:antialiased; }}
-  .page {{ max-width:{maxwidth}px; margin:0 auto; background:#fff; padding:40px 28px 64px;
+  .page {{ max-width:{limit}px; margin:0 auto; background:#fff; padding:40px 28px 64px;
            box-shadow:0 1px 3px rgba(0,0,0,.06); }}
   .page h1 {{ font-family:{font}; }}
   p {{ margin:0 0 12px; line-height:1.72; word-break:keep-all; }}
   a {{ color:#608cba; }}
-  .note {{ margin-top:40px; padding-top:16px; border-top:1px solid {themeobj.tablebordercolor};
-           font-size:12px; color:{themeobj.mutedcolor}; }}
+  .note {{ margin-top:40px; padding-top:16px; border-top:1px solid {palette.border};
+           font-size:12px; color:{palette.muted}; }}
 </style>
 </head>
 <body>
 <div class="page">
 <h1 style="font-size:30px;line-height:1.35;margin:0 0 28px">{esc(heading or "")}</h1>
 {body}
-<div class="note">nbcomponents 미리보기 · 테마 {esc(themeobj.name)} · 실제 발행 화면과 조금 다를 수 있어요.</div>
+<div class="note">nbcomponents 미리보기 · 테마 {esc(palette.name)} · 실제 발행 화면과 조금 다를 수 있어요.</div>
 </div>
 </body>
 </html>
 """
 
 
-def writepreview(document: Mapping[str, Any], path: str, **options: Any) -> str:
+def write(document: Mapping[str, Any], path: str, **options: Any) -> str:
     """미리보기 HTML 을 파일로 쓴다."""
     from pathlib import Path
 
-    htmltext = previewhtml(document, **options)
+    markup = page(document, **options)
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(htmltext, encoding="utf-8")
+    target.write_text(markup, encoding="utf-8")
     return str(target)
 
 
@@ -322,7 +322,7 @@ def summary(document: Mapping[str, Any]) -> list[dict[str, Any]]:
                 for paragraph in component.get("value") or []
             )
         elif ctype == "table":
-            text = " / ".join(" | ".join(row) for row in tables.rowsof(component)[:2])
+            text = " / ".join(" | ".join(row) for row in tables.grid(component)[:2])
         elif ctype == "image":
             text = str(component.get("src") or "(사진 없음)")
         out.append({"index": index, "type": ctype, "id": component.get("id"), "text": text[:120]})

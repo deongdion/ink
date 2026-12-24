@@ -6,124 +6,124 @@ import json
 import time
 
 from components.pc import runner as pcrunner
-from components.session import store as storemod
+from components.session import store as store
 
 
-def testmoduleimports() -> None:
+def testimport() -> None:
     # 2026-12-10: docstring 과 import 가 한 줄로 붙어 SyntaxError 였던 자리 — 다시 깨지지 않게
-    assert callable(pcrunner.runjob)
-    assert callable(pcrunner.opencontext)
+    assert callable(pcrunner.run)
+    assert callable(pcrunner.launch)
 
 
-def testwrapperdocumentisunwrapped() -> None:
+def testinformation() -> None:
     inner = {"components": [{"@ctype": "text"}]}
-    document = pcrunner.asdocument({"version": "2.0.0", "theme": "default", "document": inner})
+    document = pcrunner.unwrap({"version": "2.0.0", "theme": "default", "document": inner})
     assert document["components"] == inner["components"]
 
 
-def testplaindocumentkeptasis() -> None:
-    document = pcrunner.asdocument({"components": [{"@ctype": "oglink", "layout": "largeimage"}]})
+def testcontact() -> None:
+    document = pcrunner.unwrap({"components": [{"@ctype": 'oglink', "layout": "largeimage"}]})
     assert document["components"][0]["layout"] == "largeimage"
 
 
-def testemptydocumentgetscomponents() -> None:
-    assert pcrunner.asdocument(None) == {"components": []}
-    assert pcrunner.asdocument({}) == {"components": []}
+def testcomponent() -> None:
+    assert pcrunner.unwrap(None) == {"components": []}
+    assert pcrunner.unwrap({}) == {"components": []}
 
 
-def writesession(path) -> None:
-    store = storemod.SessionStore(path)
-    store.save(
-        storemod.storagestatefromcookies(
-            [storemod.makecookie("NID_AUT", "secretaut"), storemod.makecookie("NID_SES", "secretses")]
+def seed(path) -> None:
+    vault = store.Store(path)
+    vault.save(
+        store.wrap(
+            [store.cookie("NID_AUT", "secretaut"), store.cookie("NID_SES", "secretses")]
         )
     )
 
 
-def testsessionjobreportsmetawithoutvalues(tmp_path, monkeypatch) -> None:
+def testvalue(tmp_path, monkeypatch) -> None:
     path = tmp_path / "state.json"
-    writesession(path)
+    seed(path)
     monkeypatch.setattr(
         pcrunner,
-        "checksession",
-        lambda state, **kw: {"loggedin": True, "blogid": "myblog", "nickname": "나", "httpstatus": 200},
+        'verify',
+        lambda state, **kw: {"signed": True, "id": "myblog", "nick": "나", "status": 200},
     )
-    result = pcrunner.runjob({"mode": "session", "sessionfile": str(path)})
+    result = pcrunner.run({"mode": "session", "session": str(path)})
     assert result["ok"] is True
-    assert result["found"] is True and result["hasLogin"] is True
+    assert result["found"] is True and result["valid"] is True
     assert result["names"] == ["NID_AUT", "NID_SES"]
-    assert result["expiresAt"] is None
-    assert result["checked"]["loggedIn"] is True
+    assert result["expires"] is None
+    assert result["checked"]["signed"] is True
     assert "secretaut" not in json.dumps(result) and "secretses" not in json.dumps(result)
 
 
-def testsessionjobcachesblogidandskipssecondhttpcheck(tmp_path, monkeypatch) -> None:
+def testcheck(tmp_path, monkeypatch) -> None:
     path = tmp_path / "state.json"
-    writesession(path)
+    seed(path)
     calls: list[int] = []
 
-    def fakecheck(state, **kw):
+    def checker(state, **kw):
         calls.append(1)
-        return {"loggedin": True, "blogid": "myblog", "nickname": "나", "httpstatus": 200}
+        return {"signed": True, "id": "myblog", "nick": "나", "status": 200}
 
-    monkeypatch.setattr(pcrunner, "checksession", fakecheck)
-    first = pcrunner.runjob({"mode": "session", "sessionfile": str(path)})
-    assert first["checked"]["blogId"] == "myblog"
+    monkeypatch.setattr(pcrunner, 'verify', checker)
+    first = pcrunner.run({"mode": "session", "session": str(path)})
+    assert first["checked"]["blog"] == "myblog"
     assert len(calls) == 1
-    second = pcrunner.runjob({"mode": "session", "sessionfile": str(path)})
-    assert second["checked"]["blogId"] == "myblog"
+    second = pcrunner.run({"mode": "session", "session": str(path)})
+    assert second["checked"]["blog"] == "myblog"
     assert second["checked"].get("cached") is True
     assert len(calls) == 1
-    metatext = (tmp_path / "state.meta.json").read_text(encoding="utf-8")
-    assert "secretaut" not in metatext and "secretses" not in metatext
+    text = (tmp_path / "state.meta.json").read_text(encoding="utf-8")
+    assert "secretaut" not in text and "secretses" not in text
 
 
-def testsessionjobcacheinvalidatedwhencookieschange(tmp_path, monkeypatch) -> None:
+def testbusiness(tmp_path, monkeypatch) -> None:
     path = tmp_path / "state.json"
-    writesession(path)
+    seed(path)
     calls: list[int] = []
 
-    def fakecheck(state, **kw):
+    def checker(state, **kw):
         calls.append(1)
-        return {"loggedin": True, "blogid": "myblog", "nickname": "나", "httpstatus": 200}
+        return {"signed": True, "id": "myblog", "nick": "나", "status": 200}
 
-    monkeypatch.setattr(pcrunner, "checksession", fakecheck)
-    pcrunner.runjob({"mode": "session", "sessionfile": str(path)})
+    monkeypatch.setattr(pcrunner, 'verify', checker)
+    pcrunner.run({"mode": "session", "session": str(path)})
     assert len(calls) == 1
     # 새 쿠키로 다시 저장 → 캐시는 무효라 다시 확인한다
-    store = storemod.SessionStore(path)
-    store.save(
-        storemod.storagestatefromcookies(
-            [storemod.makecookie("NID_AUT", "newaut"), storemod.makecookie("NID_SES", "newses")]
+    vault = store.Store(path)
+    vault.save(
+        store.wrap(
+            [store.cookie("NID_AUT", "newaut"), store.cookie("NID_SES", "newses")]
         )
     )
     assert not (tmp_path / "state.meta.json").exists()
-    pcrunner.runjob({"mode": "session", "sessionfile": str(path)})
+    pcrunner.run({"mode": "session", "session": str(path)})
     assert len(calls) == 2
 
 
-def testsessionjobmissingfileisnotfound(tmp_path) -> None:
-    result = pcrunner.runjob({"mode": "session", "sessionfile": str(tmp_path / "none.json")})
-    assert result["ok"] is True and result["found"] is False and result["hasLogin"] is False
+def testonline(tmp_path) -> None:
+    result = pcrunner.run({"mode": "session", "session": str(tmp_path / "none.json")})
+    assert result["ok"] is True and result["found"] is False and result["valid"] is False
 
 
-def testeditorwithoutsessionfailsbeforebrowser(tmp_path, monkeypatch) -> None:
+def testbrowser(tmp_path, monkeypatch) -> None:
     def boom(*args, **kwargs):  # pragma: no cover - 불리면 안 된다
         raise AssertionError("opencontext 가 불리면 안 됩니다")
 
-    monkeypatch.setattr(pcrunner, "opencontext", boom)
-    result = pcrunner.runjob({"mode": "editor", "blogid": "myblog", "sessionfile": str(tmp_path / "none.json")})
+    monkeypatch.setattr(pcrunner, 'launch', boom)
+    result = pcrunner.run({"mode": "editor", "id": "myblog", "session": str(tmp_path / "none.json")})
     assert result["ok"] is False
-    assert result["code"] == "SESSIONMISSING"
+    assert result["code"] == "missing"
     assert result["stage"] == "session"
 
 
-def testeditorwithexpiredsessionfailsfast(tmp_path, monkeypatch) -> None:
+def testfast(tmp_path, monkeypatch) -> None:
     path = tmp_path / "state.json"
-    state = storemod.storagestatefromcookies(
+    state = store.wrap(
         [
-            storemod.makecookie("NID_AUT", "a"),
-            storemod.makecookie("NID_SES", "b", expires=time.time() - 60),
+            store.cookie("NID_AUT", "a"),
+            store.cookie("NID_SES", "b", expires=time.time() - 60),
         ]
     )
     # save 는 만료를 거절하므로 파일을 직접 써서 만료 상태를 만든다
@@ -132,19 +132,19 @@ def testeditorwithexpiredsessionfailsfast(tmp_path, monkeypatch) -> None:
     def boom(*args, **kwargs):  # pragma: no cover
         raise AssertionError("opencontext 가 불리면 안 됩니다")
 
-    monkeypatch.setattr(pcrunner, "opencontext", boom)
-    result = pcrunner.runjob({"mode": "editor", "blogid": "myblog", "sessionfile": str(path)})
-    assert result["ok"] is False and result["code"] == "SESSIONEXPIRED"
+    monkeypatch.setattr(pcrunner, 'launch', boom)
+    result = pcrunner.run({"mode": "editor", "id": "myblog", "session": str(path)})
+    assert result["ok"] is False and result["code"] == "expired"
 
 
-def testjobcookiesareacceptedandfiltered() -> None:
-    job = {"cookies": [storemod.makecookie("NID_AUT", "a"), storemod.makecookie("NID_SES", "b")]}
-    state = pcrunner.sessionstate(job)
+def testservices() -> None:
+    job = {"cookies": [store.cookie("NID_AUT", "a"), store.cookie("NID_SES", "b")]}
+    state = pcrunner.load(job)
     assert state is not None
-    cookies = pcrunner.sessioncookies(job, state)
+    cookies = pcrunner.jar(job, state)
     assert [c["name"] for c in cookies] == ["NID_AUT", "NID_SES"]
 
 
-def testmissingblogidiscoded(tmp_path) -> None:
-    result = pcrunner.runjob({"mode": "editor", "sessionfile": str(tmp_path / "x.json")})
-    assert result["ok"] is False and result["code"] == "BLOGIDMISSING"
+def testsome(tmp_path) -> None:
+    result = pcrunner.run({"mode": "editor", "session": str(tmp_path / "x.json")})
+    assert result["ok"] is False and result["code"] == "unset"

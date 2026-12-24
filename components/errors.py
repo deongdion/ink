@@ -12,38 +12,38 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
-EXITOK = 0
-EXITERROR = 1
-EXITUSAGE = 2
-EXITBLOCKED = 3
+OK = 0
+ERR = 1
+BAD = 2
+STOP = 3
 
 #: 설계에 고정한 에러 코드
-BLOGIDMISSING = "BLOGIDMISSING"
-TEMPLATEINVALID = "TEMPLATEINVALID"
-CONTENTINVALID = "CONTENTINVALID"
-SESSIONMISSING = "SESSIONMISSING"
-SESSIONEXPIRED = "SESSIONEXPIRED"
-IMAGEMISSING = "IMAGEMISSING"
-IMAGEUPLOADFAILED = "IMAGEUPLOADFAILED"
-CATEGORYNOTFOUND = "CATEGORYNOTFOUND"
-VISIBILITYNOTFOUND = "VISIBILITYNOTFOUND"
-SCHEDULEINVALID = "SCHEDULEINVALID"
-PUBLISHBLOCKED = "PUBLISHBLOCKED"
-PLAYWRIGHTMISSING = "PLAYWRIGHTMISSING"
-PCAGENTUNREACHABLE = "PCAGENTUNREACHABLE"
-PCJOBFAILED = "PCJOBFAILED"
-RECEIVERAUTHFAILED = "RECEIVERAUTHFAILED"
-RECEIVERBADPAYLOAD = "RECEIVERBADPAYLOAD"
+NIL = "unset"
+TEMPLATE = "template"
+CONTENT = "content"
+MISSING = "missing"
+EXPIRED = "expired"
+ABSENT = "absent"
+FAILED = "failed"
+CATEGORY = "category"
+HIDDEN = "hidden"
+SCHEDULE = "schedule"
+BLOCKED = "blocked"
+UNINSTALLED = "uninstalled"
+UNREACHABLE = "unreachable"
+CRASHED = "crashed"
+DENIED = "denied"
+CORRUPT = "corrupt"
 #: 위 코드로 분류되지 않은 일반 오류의 기본값
-USAGEERROR = "USAGEERROR"
+REQUEST = "request"
 ERROR = "ERROR"
 
 
-class ComponentError(RuntimeError):
+class Fault(RuntimeError):
     """이 패키지의 모든 오류 — ``code`` 와 종료 코드를 들고 다닌다."""
 
     code = ERROR
-    exitcode = EXITERROR
+    exitcode = ERR
 
     def __init__(
         self,
@@ -71,11 +71,11 @@ class ComponentError(RuntimeError):
         return payload
 
 
-def badrequest(code: str, message: str, *, details: Mapping[str, Any] | None = None) -> ComponentError:
+def bad(code: str, message: str, *, details: Mapping[str, Any] | None = None) -> Fault:
     """입력·사용법 오류(exit 2)."""
-    return ComponentError(message, code=code, details=details, exitcode=EXITUSAGE)
+    return Fault(message, code=code, details=details, exitcode=BAD)
 
 
-def blocked(code: str, message: str, *, details: Mapping[str, Any] | None = None) -> ComponentError:
+def blocked(code: str, message: str, *, details: Mapping[str, Any] | None = None) -> Fault:
     """발행 차단(exit 3) — 아무것도 발행되지 않았다."""
-    return ComponentError(message, code=code, details=details, exitcode=EXITBLOCKED)
+    return Fault(message, code=code, details=details, exitcode=STOP)

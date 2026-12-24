@@ -13,7 +13,7 @@ htmlcov/
 # 발행 산출물 · 로그인 세션 · 수신기 토큰은 절대 커밋하지 않는다
 state*.json
 *.session.json
-receivertoken
+token
 out/
 output/
 secrets/

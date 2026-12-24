@@ -8,7 +8,7 @@
 
 쓰는 차례::
 
-    install          window.nbBridge 를 심는다 (한 번)
+    install          window.pen 를 심는다 (한 번)
     probe            편집기가 준비됐나
     upload           사진을 붙여넣고 업로드 기록을 받는다 (base64 를 넘긴다)
     payload          업로드 기록으로 발행 폼 문서를 만든다 (``Blog.payload``)
@@ -29,14 +29,14 @@ from typing import Any, Iterable, Mapping
 from ..content import publishform
 from .version import VERSION
 
-BRIDGEPACKAGE = "components.editor"
-BRIDGEFILE = "bridge.js"
+PACKAGE = "components.editor"
+FILE = "bridge.js"
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36"
 
 
-def bridgesource() -> str:
-    """브릿지 JS 원문 — 페이지에 한 번 실행해 두면 ``window.nbBridge`` 가 생긴다."""
-    return resources.files(BRIDGEPACKAGE).joinpath(BRIDGEFILE).read_text(encoding="utf-8")
+def source() -> str:
+    """브릿지 JS 원문 — 페이지에 한 번 실행해 두면 ``window.pen`` 가 생긴다."""
+    return resources.files(PACKAGE).joinpath(FILE).read_text(encoding="utf-8")
 
 
 def js(value: Any) -> str:
@@ -50,27 +50,27 @@ def js(value: Any) -> str:
 # ---------------------------------------------------------------------------
 
 
-def installscript() -> str:
-    return bridgesource()
+def install() -> str:
+    return source()
 
 
-def probescript() -> str:
-    return "window.nbBridge.probe()"
+def probe() -> str:
+    return "window.pen.probe()"
 
 
-def dismissscript() -> str:
-    return "window.nbBridge.dismiss()"
+def dismiss() -> str:
+    return "window.pen.dismiss()"
 
 
-def titlescript() -> str:
-    return "window.nbBridge.titleText()"
+def heading() -> str:
+    return "window.pen.title()"
 
 
-def modelimagesscript() -> str:
-    return "window.nbBridge.modelImages()"
+def models() -> str:
+    return "window.pen.models()"
 
 
-def replacescript(components: list[dict[str, Any]], title: str = "", font: str = publishform.DEFAULTFONT,
+def place(components: list[dict[str, Any]], title: str = "", font: str = publishform.FONT,
                    options: Mapping[str, Any] | None = None) -> str:
     """문서 전체를 사람처럼 나눠 얹는다(클릭·키 입력·스크롤·머무름 포함).
 
@@ -78,28 +78,28 @@ def replacescript(components: list[dict[str, Any]], title: str = "", font: str =
     ``chunks``·``dwellMs``·``typeChars`` (생략하면 브릿지 기본값).
     """
     if options:
-        return f"window.nbBridge.replaceDocument({js(components)}, {js(title)}, {js(font)}, {js(dict(options))})"
-    return f"window.nbBridge.replaceDocument({js(components)}, {js(title)}, {js(font)})"
+        return f"window.pen.fill({js(components)}, {js(title)}, {js(font)}, {js(dict(options))})"
+    return f"window.pen.fill({js(components)}, {js(title)}, {js(font)})"
 
 
-def stagescript(components: list[dict[str, Any]], title: str = "", font: str = publishform.DEFAULTFONT,
+def stage(components: list[dict[str, Any]], title: str = "", font: str = publishform.FONT,
                  options: Mapping[str, Any] | None = None) -> str:
     """``replaceDocument`` 와 같은 일을 이름으로 드러낸 것 — 단계별 편집."""
     if options:
-        return f"window.nbBridge.stage({js(components)}, {js(title)}, {js(font)}, {js(dict(options))})"
-    return f"window.nbBridge.stage({js(components)}, {js(title)}, {js(font)})"
+        return f"window.pen.stage({js(components)}, {js(title)}, {js(font)}, {js(dict(options))})"
+    return f"window.pen.stage({js(components)}, {js(title)}, {js(font)})"
 
 
-def dialogstepscript(step: str, plan: Mapping[str, Any], arg: Any = None) -> str:
-    return f"window.nbBridge.dialogStep({js(step)}, {js(dict(plan))}, {js(arg)})"
+def step(step: str, plan: Mapping[str, Any], arg: Any = None) -> str:
+    return f"window.pen.step({js(step)}, {js(dict(plan))}, {js(arg)})"
 
 
-def rundialogscript(plan: Mapping[str, Any], timeoutms: int = 15000) -> str:
-    return f"window.nbBridge.runDialog({js(dict(plan))}, {js({'timeoutMs': timeoutms})})"
+def dialog(plan: Mapping[str, Any], timeout: int = 15000) -> str:
+    return f"window.pen.dialog({js(dict(plan))}, {js({'timeout': timeout})})"
 
 
-def savedraftscript() -> str:
-    return "window.nbBridge.saveDraft()"
+def draft() -> str:
+    return "window.pen.draft()"
 
 
 # ---------------------------------------------------------------------------
@@ -107,7 +107,7 @@ def savedraftscript() -> str:
 # ---------------------------------------------------------------------------
 
 
-def fetchblogidscript() -> str:
+def blog() -> str:
     """편집기 페이지에서 ``BlogUserInfo.naver`` 를 읽어 로그인 사용자를 돌려준다."""
     return """async () => {
       const r = await fetch('https://section.blog.naver.com/ajax/BlogUserInfo.naver',
@@ -118,7 +118,7 @@ def fetchblogidscript() -> str:
     }"""
 
 
-def fetchcategoriesscript() -> str:
+def categories() -> str:
     """편집기 페이지에서 블로그 카테고리 목록을 읽는다."""
     return """async (blogId) => {
       const r = await fetch('https://m.blog.naver.com/api/blogs/' + encodeURIComponent(blogId) + '/category-list',
@@ -129,7 +129,7 @@ def fetchcategoriesscript() -> str:
     }"""
 
 
-def fetchoglinkscript() -> str:
+def link() -> str:
     """링크 카드 메타 — RabbitTokenGenerate → platform.editor.naver.com oglink."""
     return """async (args) => {
       const mk = () => 'SE-' + crypto.randomUUID();
@@ -146,7 +146,7 @@ def fetchoglinkscript() -> str:
     }"""
 
 
-def fetchstaticmapscript() -> str:
+def static() -> str:
     """장소 지도 썸네일 주소 — platform.editor.naver.com staticmap."""
     return """async (args) => {
       const mk = () => 'SE-' + crypto.randomUUID();
@@ -169,12 +169,12 @@ def fetchstaticmapscript() -> str:
     }"""
 
 
-def uploadbatchscript(items: Iterable[Mapping[str, Any]]) -> str:
-    prepared = [itemforbrowser(item) for item in items]
-    return f"window.nbBridge.uploadBatch({js(prepared)}, {js({'timeoutMs': 90000})})"
+def upload(items: Iterable[Mapping[str, Any]]) -> str:
+    prepared = [prep(item) for item in items]
+    return f"window.pen.upload({js(prepared)}, {js({'timeout': 90000})})"
 
 
-def itemforbrowser(item: Mapping[str, Any]) -> dict[str, Any]:
+def prep(item: Mapping[str, Any]) -> dict[str, Any]:
     out: dict[str, Any] = {
         "key": str(item.get("key") or item.get("src") or ""),
         "name": str(item.get("name") or ""),
@@ -183,7 +183,7 @@ def itemforbrowser(item: Mapping[str, Any]) -> dict[str, Any]:
     if item.get("base64"):
         out["base64"] = item["base64"]
     elif item.get("path") or item.get("url"):
-        data, name, mime = readimage(item)
+        data, name, mime = read(item)
         out["base64"] = base64.b64encode(data).decode("ascii")
         out["mime"] = out["mime"] or mime
         out["name"] = out["name"] or name
@@ -197,7 +197,7 @@ def itemforbrowser(item: Mapping[str, Any]) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
-def guessmime(data: bytes, name: str = "") -> str:
+def sniff(data: bytes, name: str = "") -> str:
     if data.startswith(b"\x89PNG\r\n\x1a\n"):
         return "image/png"
     if data.startswith(b"\xff\xd8\xff"):
@@ -210,12 +210,12 @@ def guessmime(data: bytes, name: str = "") -> str:
     return guessed if guessed and guessed.startswith("image/") else "image/png"
 
 
-def readimage(item: Mapping[str, Any]) -> tuple[bytes, str, str]:
+def read(item: Mapping[str, Any]) -> tuple[bytes, str, str]:
     """``path`` 또는 ``url`` 에서 사진 바이트를 읽는다 → ``(바이트, 이름, mime)``."""
     if item.get("path"):
         path = Path(str(item["path"])).expanduser()
         data = path.read_bytes()
-        return data, path.name, guessmime(data, path.name)
+        return data, path.name, sniff(data, path.name)
     url = str(item.get("url") or "")
     if url.startswith("data:"):
         header, unused, payload = url.partition(",")
@@ -225,16 +225,16 @@ def readimage(item: Mapping[str, Any]) -> tuple[bytes, str, str]:
     with urllib.request.urlopen(request, timeout=60) as response:  # noqa: S310 — 사용자가 준 주소
         data = response.read()
     name = url.split("?")[0].rsplit("/", 1)[-1] or "image"
-    return data, name, guessmime(data, name)
+    return data, name, sniff(data, name)
 
 
-def imageitemsfromdocument(document: Mapping[str, Any]) -> list[dict[str, Any]]:
+def extract(document: Mapping[str, Any]) -> list[dict[str, Any]]:
     """문서의 사진 자리 → 붙여넣기 항목(히든 사진은 올리지 않는다)."""
     items = []
     for component in document.get("components") or []:
         if component.get("@ctype") != "image":
             continue
-        if component.get("hiddenImage") or publishform.ishiddenimage(component):
+        if component.get("hiddenImage") or publishform.hidden(component):
             continue
         src = str(component.get("src") or "")
         if not src:
@@ -254,14 +254,14 @@ def imageitemsfromdocument(document: Mapping[str, Any]) -> list[dict[str, Any]]:
 # ---------------------------------------------------------------------------
 
 
-def buildbrowserscripts(
+def bundle(
     document: Mapping[str, Any] | None = None,
     *,
     uploads: Mapping[str, Any] | None = None,
     signs: Mapping[str, Any] | None = None,
-    font: str = publishform.DEFAULTFONT,
-    align: str = publishform.DEFAULTALIGN,
-    representid: str | None = None,
+    font: str = publishform.FONT,
+    align: str = publishform.ALIGN,
+    hero: str | None = None,
     title: str = "",
     plan: Mapping[str, Any] | None = None,
     images: Iterable[Mapping[str, Any]] | None = None,
@@ -273,117 +273,117 @@ def buildbrowserscripts(
     """
     out: dict[str, Any] = {
         "version": VERSION,
-        "install": installscript(),
-        "probe": probescript(),
-        "dismiss": dismissscript(),
-        "title": titlescript(),
-        "modelImages": modelimagesscript(),
+        "install": install(),
+        "probe": probe(),
+        "dismiss": dismiss(),
+        "title": heading(),
+        "models": models(),
         "payload": None,
         "upload": None,
         "replace": None,
         "dialog": None,
-        "saveDraft": savedraftscript(),
+        "saveDraft": draft(),
     }
     if document is not None:
-        items = list(images) if images is not None else imageitemsfromdocument(document)
+        items = list(images) if images is not None else extract(document)
         if items:
-            out["upload"] = uploadbatchscript(items)
+            out["upload"] = upload(items)
         if uploads is not None:
-            payload = publishform.topublishdocument(
+            payload = publishform.build(
                 document,
                 font=font,
                 align=align,
                 uploads=uploads,
                 signs=signs or {},
-                representid=representid if representid is not None else publishform.UNSET,
+                hero=hero if hero is not None else publishform.NIL,
             )
             out["payload"] = payload
-            out["replace"] = replacescript(payload["document"]["components"], title, font)
+            out["replace"] = place(payload["document"]["components"], title, font)
         else:
             out["payload"] = dict(document)
 
     if plan is not None:
         out["dialog"] = {
-            "open": dialogstepscript("open", plan),
-            "run": rundialogscript(plan),
-            "confirm": dialogstepscript("confirm", plan),
+            "open": step("open", plan),
+            "run": dialog(plan),
+            "confirm": step("confirm", plan),
         }
     return out
 
 
-def exportbridge(
-    outdir: str | Path,
+def export(
+    out: str | Path,
     document: Mapping[str, Any] | None = None,
     *,
     payload: Mapping[str, Any] | None = None,
     uploads: Mapping[str, Any] | None = None,
     signs: Mapping[str, Any] | None = None,
-    font: str = publishform.DEFAULTFONT,
-    align: str = publishform.DEFAULTALIGN,
-    representid: str | None = None,
+    font: str = publishform.FONT,
+    align: str = publishform.ALIGN,
+    hero: str | None = None,
     title: str = "",
     plan: Mapping[str, Any] | None = None,
     images: Iterable[Mapping[str, Any]] | None = None,
 ) -> list[Path]:
     """브릿지 파일 묶음을 폴더에 쓴다 — 브라우저에 붙여 넣을 수 있는 꼴로."""
-    folder = Path(outdir)
+    folder = Path(out)
     folder.mkdir(parents=True, exist_ok=True)
     written: list[Path] = []
 
     bridge = folder / "bridge.js"
-    bridge.write_text(bridgesource(), encoding="utf-8")
+    bridge.write_text(source(), encoding="utf-8")
     written.append(bridge)
 
     if payload is not None:
         publish = payload
     elif document is not None and uploads is not None:
-        publish = publishform.topublishdocument(
+        publish = publishform.build(
             document,
             font=font,
             align=align,
             uploads=uploads,
             signs=signs or {},
-            representid=representid if representid is not None else publishform.UNSET,
+            hero=hero if hero is not None else publishform.NIL,
         )
     else:
         publish = None
 
-    payloadpath = folder / "payload.json"
+    target = folder / "payload.json"
     if publish is not None:
-        payloadpath.write_text(json.dumps(publish, ensure_ascii=False, indent=2), encoding="utf-8")
-        written.append(payloadpath)
+        target.write_text(json.dumps(publish, ensure_ascii=False, indent=2), encoding="utf-8")
+        written.append(target)
 
-    scripts = buildbrowserscripts(
+    scripts = bundle(
         document,
         uploads=uploads,
         signs=signs,
         font=font,
         align=align,
-        representid=representid,
+        hero=hero,
         title=title,
         plan=plan,
         images=images,
     )
     if publish is not None:
         scripts["payload"] = publish
-        scripts["replace"] = replacescript(publish["document"]["components"], title, font)
+        scripts["replace"] = place(publish["document"]["components"], title, font)
 
-    scriptspath = folder / "scripts.json"
-    scriptspath.write_text(json.dumps(scripts, ensure_ascii=False, indent=2), encoding="utf-8")
-    written.append(scriptspath)
+    manifest = folder / "scripts.json"
+    manifest.write_text(json.dumps(scripts, ensure_ascii=False, indent=2), encoding="utf-8")
+    written.append(manifest)
 
     if uploads is not None:
-        uploadspath = folder / "uploads.json"
-        uploadspath.write_text(json.dumps(dict(uploads), ensure_ascii=False, indent=2), encoding="utf-8")
-        written.append(uploadspath)
+        index = folder / "uploads.json"
+        index.write_text(json.dumps(dict(uploads), ensure_ascii=False, indent=2), encoding="utf-8")
+        written.append(index)
 
-    readme = folder / "RUN.md"
-    readme.write_text(runmarkdown(scripts, publish is not None, plan is not None), encoding="utf-8")
-    written.append(readme)
+    doc = folder / "RUN.md"
+    doc.write_text(guide(scripts, publish is not None, plan is not None), encoding="utf-8")
+    written.append(doc)
     return written
 
 
-def runmarkdown(scripts: Mapping[str, Any], haspayload: bool, hasplan: bool) -> str:
+def guide(scripts: Mapping[str, Any], wrote: bool, planned: bool) -> str:
     lines = [
         "# 브라우저에서 실행하기",
         "",
@@ -396,21 +396,21 @@ def runmarkdown(scripts: Mapping[str, Any], haspayload: bool, hasplan: bool) -> 
         "```",
         "2. 준비 확인",
         "```js",
-        "window.nbBridge.probe()",
+        "window.pen.probe()",
         "```",
     ]
     if scripts.get("upload"):
         lines += [
             "3. 사진 올리기 — 돌려준 배열을 `uploads.json` 으로 저장한다",
             "```js",
-            "await window.nbBridge.uploadBatch(/* scripts.json 의 upload 인자 */)",
+            "await window.pen.upload(/* scripts.json 의 upload 인자 */)",
             "```",
         ]
-    if haspayload:
+    if wrote:
         lines += [
             "4. 문서 얹기",
             "```js",
-            "window.nbBridge.replaceDocument(/* payload.json 의 document.components */, " + json.dumps("제목", ensure_ascii=False) + ", " + json.dumps(publishform.DEFAULTFONT) + ")",
+            "window.pen.fill(/* payload.json 의 document.components */, " + json.dumps("제목", ensure_ascii=False) + ", " + json.dumps(publishform.FONT) + ")",
             "```",
         ]
     else:
@@ -421,11 +421,11 @@ def runmarkdown(scripts: Mapping[str, Any], haspayload: bool, hasplan: bool) -> 
             "payload = Blog(blogid='myblog').payload(document, uploads=uploads)",
             "```",
         ]
-    if hasplan:
+    if planned:
         lines += [
             "5. 발행 대화상자 몰기",
             "```js",
-            "await window.nbBridge.runDialog(/* scripts.json 의 dialog 인자 */)",
+            "await window.pen.dialog(/* scripts.json 의 dialog 인자 */)",
             "```",
             "",
             "> `runDialog` 는 예약이면 발행까지 누른다. 공개설정을 못 찾으면 발행하지 않고",

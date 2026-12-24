@@ -25,24 +25,24 @@ from typing import Any, Mapping, Sequence
 
 from .. import config
 from ..editor import jsbridge
-from ..errors import BLOGIDMISSING, PCJOBFAILED, ComponentError, EXITUSAGE
-from .rpc import PcAgent, PcAgentError
-from .runner import asdocument as documentof
+from ..errors import NIL, CRASHED, Fault, BAD
+from .rpc import Agent, Error
+from .runner import unwrap as unwrap
 
-PACKAGEDIR = "pkg"
-JOBSDIR = "jobs"
-DEFAULTPROFILE = "profile"
-KEEPJOBS = 20
-RECEIVERURL = "http://127.0.0.1:8766"
+PKG = "pkg"
+JOBS = "jobs"
+PROFILE = "profile"
+KEEP = 20
+RECEIVER = "http://127.0.0.1:8766"
 
 
-def packpackage(root: str | Path | None = None) -> bytes:
+def pack(root: str | Path | None = None) -> bytes:
     """``components`` 패키지를 tar.gz 로 — PC 에 올릴 실행 코드."""
-    packageroot = Path(root) if root else Path(__file__).resolve().parent.parent
-    base = packageroot.parent
+    here = Path(root) if root else Path(__file__).resolve().parent.parent
+    base = here.parent
     buffer = io.BytesIO()
     with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
-        for path in sorted(packageroot.rglob("*")):
+        for path in sorted(here.rglob("*")):
             if path.is_dir():
                 continue
             relative = path.relative_to(base)
@@ -52,43 +52,43 @@ def packpackage(root: str | Path | None = None) -> bytes:
     return buffer.getvalue()
 
 
-def packagedigest(data: bytes) -> str:
+def hash(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
 @dataclass
-class PcPublish:
+class Remote:
     """PC 발행 한 번 — 무엇을 어디로 보냈는지 남긴다."""
 
-    agent: PcAgent
-    remoteroot: str = ""
+    agent: Agent
+    root: str = ""
     python: str = ""
-    profiledir: str = DEFAULTPROFILE
+    profile: str = PROFILE
     home: str = ""
     channel: str = ""
     headless: bool = False
     viewport: tuple[int, int] = (1272, 860)
     timeout: float = 600
     notes: list[str] = field(default_factory=list)
-    sessionfile: str = ""
+    session: str = ""
 
     def __post_init__(self) -> None:
-        self.remoteroot = (self.remoteroot or config.DEFAULTREMOTEROOT).replace("/", "\\").strip("\\")
-        self.python = self.python or f"{self.remoteroot}\\.venv\\Scripts\\python.exe"
+        self.root = (self.root or config.ROOT).replace("/", "\\").strip("\\")
+        self.python = self.python or f"{self.root}\\.venv\\Scripts\\python.exe"
         self.channel = self.channel or "chrome"
         self.headless = bool(self.headless)
         self.home = str(self.home or "").strip()
-        self.sessionfile = str(self.sessionfile or "").strip()
+        self.session = str(self.session or "").strip()
 
     # -- 경로 --------------------------------------------------------------
     @property
-    def packagepath(self) -> str:
-        return f"{self.remoteroot}/{PACKAGEDIR}"
+    def package(self) -> str:
+        return f"{self.root}/{PKG}"
 
     def remote(self, *parts: str) -> str:
-        return "/".join([self.remoteroot.replace("\\", "/"), *parts])
+        return "/".join([self.root.replace("\\", "/"), *parts])
 
-    def ensurehome(self) -> str:
+    def locate(self) -> str:
         if not self.home:
             health = self.agent.health()
             self.home = str(health.get("root") or "").rstrip("\\")
@@ -96,144 +96,144 @@ class PcPublish:
 
     def win(self, *parts: str) -> str:
         """PC 절대 경로(백슬래시) — /exec·Playwright 인자는 이 꼴이어야 한다."""
-        home = self.ensurehome()
+        home = self.locate()
         return "\\".join([home, *[part.replace("/", "\\").strip("\\") for part in parts]])
 
     @property
-    def pythonabs(self) -> str:
+    def exe(self) -> str:
         if len(self.python) > 2 and self.python[1] == ":":
             return self.python
         return self.win(self.python)
 
-    def sessionfilewin(self) -> str | None:
-        if not self.sessionfile:
+    def local(self) -> str | None:
+        if not self.session:
             return None
-        if len(self.sessionfile) > 2 and self.sessionfile[1] == ":":
-            return self.sessionfile
-        return self.win(self.sessionfile)
+        if len(self.session) > 2 and self.session[1] == ":":
+            return self.session
+        return self.win(self.session)
 
     # -- 코드 올리기 --------------------------------------------------------
-    def syncpackage(self, force: bool = False) -> dict[str, Any]:
+    def sync(self, force: bool = False) -> dict[str, Any]:
         """패키지를 PC 에 올리고 푼다(내용이 같으면 건너뛴다)."""
-        data = packpackage()
-        digest = packagedigest(data)
-        marker = self.remote(PACKAGEDIR, ".sha256")
+        data = pack()
+        digest = hash(data)
+        marker = self.remote(PKG, ".sha256")
         if not force:
             try:
-                current = self.agent.readtext(marker, limit=5).strip()
-            except PcAgentError:
+                current = self.agent.text(marker, limit=5).strip()
+            except Error:
                 current = ""
             if current == digest:
                 return {"uploaded": False, "sha256": digest}
-        archivepath = f"{self.packagepath}/components.tar.gz"
-        self.agent.uploadbytes(data, archivepath)
+        archive = f"{self.package}/components.tar.gz"
+        self.agent.send(data, archive)
         script = (
             "import tarfile, pathlib\n"
-            f"target = pathlib.Path(r'{self.win(self.remoteroot, PACKAGEDIR)}')\n"
+            f"target = pathlib.Path(r'{self.win(self.root, PKG)}')\n"
             "with tarfile.open(target / 'components.tar.gz') as archive:\n"
             "    archive.extractall(target)\n"
             f"(target / '.sha256').write_text('{digest}', encoding='utf-8')\n"
             "print('ok', len(list(target.rglob('*.py'))))\n"
         )
-        result = self.agent.runpython(script, timeout=120)
+        result = self.agent.python(script, timeout=120)
         if result.get("exitcode") not in (0, None):
-            raise PcAgentError(f"패키지 풀기 실패: {result.get('tail') or result.get('stderr')}")
+            raise Error(f"패키지 풀기 실패: {result.get('tail') or result.get('stderr')}")
         return {"uploaded": True, "sha256": digest, "files": len(list(Path(__file__).resolve().parent.parent.rglob("*.py")))}
 
     # -- 사진 올리기 --------------------------------------------------------
-    def uploadimages(self, images: Mapping[str, str | Path], jobid: str) -> dict[str, str]:
-        remotemap: dict[str, str] = {}
+    def upload(self, images: Mapping[str, str | Path], name: str) -> dict[str, str]:
+        map: dict[str, str] = {}
         for index, (key, local) in enumerate(images.items()):
             source = Path(local)
-            target = self.remote(JOBSDIR, jobid, "img", f"img{index}{source.name}")
+            target = self.remote(JOBS, name, "img", f"img{index}{source.name}")
             self.agent.upload(source, target)
             # 에이전트에는 상대 경로로 올리지만, PC 안에서 읽는 쪽(Playwright)에는
             # 절대 경로가 와야 한다 — 아니면 패키지 폴더 기준으로 찾다가 실패한다.
-            remotemap[key] = self.win(target)
-        return remotemap
+            map[key] = self.win(target)
+        return map
 
     # -- 실행 --------------------------------------------------------------
-    def runjob(self, job: Mapping[str, Any], jobid: str) -> dict[str, Any]:
-        jobpath = self.remote(JOBSDIR, jobid, "job.json")
-        resultpath = self.remote(JOBSDIR, jobid, "result.json")
+    def run(self, job: Mapping[str, Any], name: str) -> dict[str, Any]:
+        spec = self.remote(JOBS, name, "job.json")
+        out = self.remote(JOBS, name, "result.json")
         payload = dict(job)
-        payload["result"] = self.win(self.remoteroot, JOBSDIR, jobid, "result.json")
-        self.agent.writetext(jobpath, json.dumps(payload, ensure_ascii=False))
-        python = self.pythonabs
-        command = f'"{python}" -m components.pc.runner --job "{self.win(jobpath)}"'
-        env = {"PYTHONPATH": self.win(self.remoteroot, PACKAGEDIR), "PYTHONIOENCODING": "utf-8"}
-        executed = self.agent.exec(command=command, cwd=self.win(self.remoteroot, PACKAGEDIR),
+        payload["result"] = self.win(self.root, JOBS, name, "result.json")
+        self.agent.write(spec, json.dumps(payload, ensure_ascii=False))
+        python = self.exe
+        command = f'"{python}" -m components.pc.runner --job "{self.win(spec)}"'
+        env = {"PYTHONPATH": self.win(self.root, PKG), "PYTHONIOENCODING": "utf-8"}
+        executed = self.agent.exec(command=command, cwd=self.win(self.root, PKG),
                                    timeout=self.timeout, env=env)
         result: dict[str, Any] = {}
         try:
-            text = self.agent.readtext(resultpath, limit=4000)
+            text = self.agent.text(out, limit=4000)
             result = json.loads(text)
         except Exception as error:  # noqa: BLE001 — 결과 파일이 없으면 실행 출력으로 판단
             tail = executed.get("stdout") or executed.get("stderr") or executed.get("tail") or ""
-            raise PcAgentError(
+            raise Error(
                 f"PC 실행 결과를 읽지 못했습니다 (exit={executed.get('exitcode')}, {error}): {str(tail)[-800:]}",
-                code=PCJOBFAILED,
+                code=CRASHED,
             ) from error
-        result["exitCode"] = executed.get("exitcode")
+        result["exit"] = executed.get("exitcode")
         return result
 
-    def basejob(self, blogid: str, mode: str) -> dict[str, Any]:
+    def base(self, id: str, mode: str) -> dict[str, Any]:
         job: dict[str, Any] = {
-            "blogid": blogid,
+            "id": id,
             "mode": mode,
-            "profiledir": self.win(self.remoteroot, self.profiledir),
+            "profile": self.win(self.root, self.profile),
             "channel": self.channel,
             "headless": self.headless,
             "viewport": list(self.viewport),
         }
-        sessionfile = self.sessionfilewin()
-        if sessionfile:
-            job["sessionfile"] = sessionfile
+        session = self.local()
+        if session:
+            job["session"] = session
         return job
 
     # -- 확인 --------------------------------------------------------------
-    def check(self, blogid: str) -> dict[str, Any]:
+    def check(self, id: str) -> dict[str, Any]:
         """PC 크롬으로 편집기를 열어 로그인·브라우저 상태를 본다(글은 쓰지 않는다)."""
-        blogid = requireblogid(blogid)
-        self.syncpackage()
-        job = self.basejob(blogid, "check")
-        job["screenshot"] = self.win(self.remoteroot, JOBSDIR, "check", "editor.png")
-        result = self.runjob(job, "check")
-        result["outbound"] = self.agent.outboundip()
-        self.cleanupjobs()
+        id = require(id)
+        self.sync()
+        job = self.base(id, "check")
+        job["screenshot"] = self.win(self.root, JOBS, "check", "editor.png")
+        result = self.run(job, "check")
+        result["outbound"] = self.agent.ip()
+        self.cleanup()
         return result
 
-    def login(self, blogid: str, *, waitseconds: int = 240,
-              qr: bool = True, localshot: str | Path | None = None) -> dict[str, Any]:
+    def login(self, id: str, *, wait: int = 240,
+              qr: bool = True, target: str | Path | None = None) -> dict[str, Any]:
         """PC 크롬에 네이버 로그인 한 번을 받아 둔다(사람이 창에서 로그인/QR 승인)."""
-        blogid = requireblogid(blogid)
-        self.syncpackage()
-        job = self.basejob(blogid, "login")
+        id = require(id)
+        self.sync()
+        job = self.base(id, "login")
         job.update({
             "qr": bool(qr),
-            "waitseconds": int(waitseconds),
-            "loginshot": self.win(self.remoteroot, JOBSDIR, "login", "login.png"),
+            "wait": int(wait),
+            "shot": self.win(self.root, JOBS, "login", "login.png"),
         })
-        self.timeout = max(self.timeout, min(590, waitseconds + 120))
-        result = self.runjob(job, "login")
-        shot = result.get("loginShot")
-        if shot and localshot:
+        self.timeout = max(self.timeout, min(590, wait + 120))
+        result = self.run(job, "login")
+        shot = result.get("shot")
+        if shot and target:
             try:
-                self.agent.download(shot, localshot)
-                result["localShot"] = str(localshot)
-            except PcAgentError as error:
-                result["downloadError"] = str(error)
+                self.agent.download(shot, target)
+                result["local"] = str(target)
+            except Error as error:
+                result["download"] = str(error)
         return result
 
-    def sessionstatus(self) -> dict[str, Any]:
+    def status(self) -> dict[str, Any]:
         """PC 세션 파일의 메타만 — ``{found, hasLogin, expiresAt, names, checked}``."""
-        self.syncpackage()
+        self.sync()
         job = {"mode": "session"}
-        sessionfile = self.sessionfilewin()
-        if sessionfile:
-            job["sessionfile"] = sessionfile
-        result = self.runjob(job, "session")
-        result["bridgeVersion"] = jsbridge.VERSION
+        session = self.local()
+        if session:
+            job["session"] = session
+        result = self.run(job, "session")
+        result["bridge"] = jsbridge.VERSION
         return result
 
     def publish(
@@ -241,19 +241,19 @@ class PcPublish:
         document: Mapping[str, Any],
         images: Mapping[str, str | Path] | Sequence[Any] | None = None,
         *,
-        blogid: str,
+        id: str,
         title: str = "",
         mode: str = "editor",
         plan: Mapping[str, Any] | None = None,
-        stageoptions: Mapping[str, Any] | None = None,
+        options: Mapping[str, Any] | None = None,
         font: str = "nanumgothic",
-        dwellseconds: int = 0,
-        jobid: str = "publish",
+        dwell: int = 0,
+        name: str = "publish",
     ) -> dict[str, Any]:
         """PC 크롬으로 편집기에 문서를 얹는다(기본) 또는 발행한다."""
-        blogid = requireblogid(blogid)
-        self.syncpackage()
-        document = documentof(document)
+        id = require(id)
+        self.sync()
+        document = unwrap(document)
         if images is None:
             given: Mapping[str, str | Path] = {}
         elif isinstance(images, Mapping):
@@ -263,29 +263,29 @@ class PcPublish:
                        for component in document.get("components") or []
                        if component.get("@ctype") == "image"]
             given = dict(zip(sources, list(images)))
-        remoteimages = self.uploadimages(given, jobid) if given else {}
-        job = self.basejob(blogid, mode)
+        uploads = self.upload(given, name) if given else {}
+        job = self.base(id, mode)
         job.update({
             "title": title,
             "document": dict(document),
-            "images": remoteimages,
+            "images": uploads,
             "plan": dict(plan or {}),
-            "stageoptions": dict(stageoptions or {}),
+            "options": dict(options or {}),
             "font": font,
-            "dwellseconds": dwellseconds,
-            "screenshot": self.win(self.remoteroot, JOBSDIR, jobid, "editor.png"),
+            "dwell": dwell,
+            "screenshot": self.win(self.root, JOBS, name, "editor.png"),
         })
-        result = self.runjob(job, jobid)
-        result["bridgeVersion"] = jsbridge.VERSION
-        self.cleanupjobs()
+        result = self.run(job, name)
+        result["bridge"] = jsbridge.VERSION
+        self.cleanup()
         return result
 
     # -- PC 정리 ------------------------------------------------------------
-    def cleanupjobs(self, keep: int = KEEPJOBS) -> dict[str, Any]:
+    def cleanup(self, keep: int = KEEP) -> dict[str, Any]:
         """jobs/ 폴더는 최근 ``keep`` 개만 남긴다(check·login·session 은 건드리지 않는다)."""
         script = (
             "import os, shutil, json\n"
-            f"root = r'{self.win(self.remoteroot, JOBSDIR)}'\n"
+            f"root = r'{self.win(self.root, JOBS)}'\n"
             "keepnames = {'check', 'login', 'session'}\n"
             "deleted = []\n"
             "if os.path.isdir(root):\n"
@@ -301,25 +301,25 @@ class PcPublish:
             "print(json.dumps({'deleted': deleted}))\n"
         )
         try:
-            result = self.agent.runpython(script, timeout=60)
+            result = self.agent.python(script, timeout=60)
             line = (result.get("stdout") or "").strip().splitlines()[-1] if result.get("stdout") else "{}"
             return json.loads(line)
         except Exception as error:  # noqa: BLE001 — 정리는 덤이다
             self.notes.append(f"jobs 정리 실패: {error}")
             return {"deleted": [], "error": str(error)}
 
-    def ensurereceiver(self) -> dict[str, Any]:
+    def receiver(self) -> dict[str, Any]:
         """PC의 loopback 수신기가 안 떠 있으면 ``pythonw -m components.session.receiver`` 로 띄운다."""
-        packagedir = self.win(self.remoteroot, PACKAGEDIR)
-        pythonabs = self.pythonabs
-        pythonw = str(Path(pythonabs).with_name("pythonw.exe")) if pythonabs.lower().endswith("python.exe") else pythonabs
-        env = {"PYTHONPATH": packagedir, "PYTHONIOENCODING": "utf-8"}
-        sessionfile = self.sessionfilewin()
-        if sessionfile:
-            env["NB_SESSION_FILE"] = sessionfile
+        folder = self.win(self.root, PKG)
+        exe = self.exe
+        runner = str(Path(exe).with_name("pythonw.exe")) if exe.lower().endswith("python.exe") else exe
+        env = {"PYTHONPATH": folder, "PYTHONIOENCODING": "utf-8"}
+        session = self.local()
+        if session:
+            env["NB_SESSION_FILE"] = session
         script = (
             "import json, os, subprocess, urllib.request\n"
-            f"url = '{RECEIVERURL}/v1/health'\n"
+            f"url = '{RECEIVER}/v1/health'\n"
             "def alive():\n"
             "    try:\n"
             "        with urllib.request.urlopen(url, timeout=1.5) as r:\n"
@@ -330,15 +330,15 @@ class PcPublish:
             "    print(json.dumps({'started': False, 'running': True}))\n"
             "else:\n"
             "    flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)\n"
-            f"    exe = r'{pythonw}'\n"
-            "    if not os.path.exists(exe): exe = r'" + pythonabs + "'\n"
+            f"    exe = r'{runner}'\n"
+            "    if not os.path.exists(exe): exe = r'" + exe + "'\n"
             "    subprocess.Popen([exe, '-m', 'components.session.receiver'],\n"
-            f"        cwd=r'{packagedir}', env={{**os.environ, **{env!r}}},\n"
+            f"        cwd=r'{folder}', env={{**os.environ, **{env!r}}},\n"
             "        creationflags=flags, close_fds=True)\n"
             "    print(json.dumps({'started': True, 'running': alive()}))\n"
         )
         try:
-            result = self.agent.runpython(script, timeout=60)
+            result = self.agent.python(script, timeout=60)
             line = (result.get("stdout") or "").strip().splitlines()[-1] if result.get("stdout") else "{}"
             return json.loads(line)
         except Exception as error:  # noqa: BLE001
@@ -346,64 +346,64 @@ class PcPublish:
             return {"started": False, "running": False, "error": str(error)}
 
 
-def requireblogid(blogid: str | None) -> str:
-    picked = str(blogid or "").strip()
+def require(id: str | None) -> str:
+    picked = str(id or "").strip()
     if not picked:
-        raise ComponentError(
+        raise Fault(
             "블로그 아이디가 필요합니다 — blogid= 를 주거나 세션에서 자동으로 읽히게 해 주세요",
-            code=BLOGIDMISSING,
-            exitcode=EXITUSAGE,
+            code=NIL,
+            exitcode=BAD,
         )
     return picked
 
 
-def makeagent(token: str | None = None, baseurl: str | None = None, **kwargs: Any) -> PcAgent:
+def connect(token: str | None = None, url: str | None = None, **kwargs: Any) -> Agent:
     """PC 에이전트 하나 — token 인자 > ``PC_AGENT_TOKEN`` 환경변수."""
-    return PcAgent(baseurl=baseurl or config.DEFAULTPCURL, token=config.pctoken(token) or None, **kwargs)
+    return Agent(url=url or config.URL, token=config.token(token) or None, **kwargs)
 
 
-def pcclient(token: str | None, *, baseurl: str | None = None, remoteroot: str | None = None,
-        **kwargs: Any) -> PcPublish:
-    agent = makeagent(token, baseurl)
-    return PcPublish(agent=agent, remoteroot=remoteroot or config.DEFAULTREMOTEROOT, **kwargs)
+def client(token: str | None, *, url: str | None = None, root: str | None = None,
+        **kwargs: Any) -> Remote:
+    agent = connect(token, url)
+    return Remote(agent=agent, root=root or config.ROOT, **kwargs)
 
 
-def checkpc(token: str | None = None, *, blogid: str = "", remoteroot: str | None = None,
-             baseurl: str | None = None, **kwargs: Any) -> dict[str, Any]:
+def check(token: str | None = None, *, id: str = "", root: str | None = None,
+             url: str | None = None, **kwargs: Any) -> dict[str, Any]:
     """한 줄 확인 — PC 크롬이 살아 있고 네이버에 로그인돼 있는지."""
-    pc = pcclient(token, baseurl=baseurl, remoteroot=remoteroot, **kwargs)
-    pc.ensurereceiver()
-    return pc.check(blogid)
+    pc = client(token, url=url, root=root, **kwargs)
+    pc.receiver()
+    return pc.check(id)
 
 
-def loginpc(token: str | None = None, *, blogid: str = "", waitseconds: int = 240,
-             qr: bool = True, localshot: str | Path | None = None,
-             remoteroot: str | None = None, baseurl: str | None = None,
+def login(token: str | None = None, *, id: str = "", wait: int = 240,
+             qr: bool = True, target: str | Path | None = None,
+             root: str | None = None, url: str | None = None,
              **kwargs: Any) -> dict[str, Any]:
     """PC 크롬 로그인 창을 열어 두고 기다린다 — 사람이 로그인하거나 QR 을 승인한다."""
-    pc = pcclient(token, baseurl=baseurl, remoteroot=remoteroot, **kwargs)
-    return pc.login(blogid, waitseconds=waitseconds, qr=qr, localshot=localshot)
+    pc = client(token, url=url, root=root, **kwargs)
+    return pc.login(id, wait=wait, qr=qr, target=target)
 
 
-def sessionstatusonpc(token: str | None = None, *, remoteroot: str | None = None,
-                         baseurl: str | None = None, **kwargs: Any) -> dict[str, Any]:
+def status(token: str | None = None, *, root: str | None = None,
+                         url: str | None = None, **kwargs: Any) -> dict[str, Any]:
     """PC 세션 파일의 메타만 — 값은 싣지 않는다."""
-    pc = pcclient(token, baseurl=baseurl, remoteroot=remoteroot, **kwargs)
-    return pc.sessionstatus()
+    pc = client(token, url=url, root=root, **kwargs)
+    return pc.status()
 
 
-def publishonpc(document: Mapping[str, Any], images: Mapping[str, str | Path] | None = None,
-                  *, token: str | None = None, blogid: str = "", title: str = "",
+def send(document: Mapping[str, Any], images: Mapping[str, str | Path] | None = None,
+                  *, token: str | None = None, id: str = "", title: str = "",
                   mode: str = "editor", plan: Mapping[str, Any] | None = None,
-                  font: str = "nanumgothic", dwellseconds: int = 0,
-                  remoteroot: str | None = None, baseurl: str | None = None,
+                  font: str = "nanumgothic", dwell: int = 0,
+                  root: str | None = None, url: str | None = None,
                   **kwargs: Any) -> dict[str, Any]:
     """PC 크롬으로 발행(기본은 편집기까지만)."""
-    pc = pcclient(token, baseurl=baseurl, remoteroot=remoteroot, **kwargs)
-    pc.ensurereceiver()
-    return pc.publish(document, images, blogid=blogid, title=title, mode=mode, plan=plan,
-                      font=font, dwellseconds=dwellseconds)
+    pc = client(token, url=url, root=root, **kwargs)
+    pc.receiver()
+    return pc.publish(document, images, id=id, title=title, mode=mode, plan=plan,
+                      font=font, dwell=dwell)
 
 
 if __name__ == "__main__":  # pragma: no cover
-    raise SystemExit("components.pc — from components.pc import publishonpc, checkpc")
+    raise SystemExit("components.pc — from components.pc import send, check")

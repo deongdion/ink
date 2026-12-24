@@ -18,12 +18,12 @@ from typing import Iterator
 ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 
 
-def seid(prefix: str = "SE") -> str:
+def make(prefix: str = "SE") -> str:
     """``SE-<uuid4>`` — 블럭 하나에 붙는 새 id."""
     return f"{prefix}-{uuid.uuid4()}"
 
 
-def documentid(nowms: int | None = None) -> str:
+def doc(nowms: int | None = None) -> str:
     """문서 id — epoch(ms) base32 10자리 + 무작위 16자리."""
     ms = int(time.time() * 1000) if nowms is None else int(nowms)
     stamp = ""
@@ -34,7 +34,7 @@ def documentid(nowms: int | None = None) -> str:
     return stamp + tail
 
 
-class IdSerial:
+class Serial:
     """``SE-<prefix>-1``, ``SE-<prefix>-2`` … 처럼 차례대로 붙이는 id 발급기.
 
     템플릿이 만드는 빈 문서와 채우기가 만드는 블럭이 같은 번호를 쓰도록

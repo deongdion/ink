@@ -23,7 +23,7 @@ tables:
   - - 보조배터리
     - 가능
     - 불가
-inlineLinks:
+anchors:
 - text: 항공사별 기내 규정 확인하기
   url: https://example.com/airline
   at: tail
@@ -38,5 +38,5 @@ images:
 - - url: ./photo2.jpg
     width: 1200
     height: 800
-textStyle:
+style:
   headingNumber: '0'

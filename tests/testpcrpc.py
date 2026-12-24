@@ -18,33 +18,33 @@ class FakeResponse(io.BytesIO):
         return False
 
 
-def makeagent(monkeypatch: pytest.MonkeyPatch, payload: dict | bytes, recorded: list) -> pcrpc.PcAgent:
-    def fakeurlopen(request, timeout=None):
+def connect(monkeypatch: pytest.MonkeyPatch, payload: dict | bytes, recorded: list) -> pcrpc.Agent:
+    def opener(request, timeout=None):
         recorded.append(request)
         body = payload if isinstance(payload, bytes) else json.dumps(payload).encode()
         return FakeResponse(body)
 
-    monkeypatch.setattr(pcrpc.urllib.request, "urlopen", fakeurlopen)
-    return pcrpc.PcAgent(token="testtoken", timeout=5)
+    monkeypatch.setattr(pcrpc.urllib.request, "urlopen", opener)
+    return pcrpc.Agent(token="testtoken", timeout=5)
 
 
-def testtokenrequired(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv(pcrpc.TOKENENV, raising=False)
-    with pytest.raises(pcrpc.PcAgentError):
-        pcrpc.PcAgent()
+def testrequired(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(pcrpc.ENV, raising=False)
+    with pytest.raises(pcrpc.Error):
+        pcrpc.Agent()
 
 
-def testtokenfromenv(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(pcrpc.TOKENENV, "envtoken")
-    agent = pcrpc.PcAgent()
+def testinformation(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(pcrpc.ENV, "envtoken")
+    agent = pcrpc.Agent()
     assert agent.token == "envtoken"
     assert "envtoken" not in repr(agent)
 
 
-def testpostsendsauthheaderandjson(monkeypatch: pytest.MonkeyPatch) -> None:
+def testjson(monkeypatch: pytest.MonkeyPatch) -> None:
     recorded: list = []
-    agent = makeagent(monkeypatch, {"ok": True, "entries": [1]}, recorded)
-    result = agent.listdir("blogauto", depth=2)
+    agent = connect(monkeypatch, {"ok": True, "entries": [1]}, recorded)
+    result = agent.files("blogauto", depth=2)
     assert result == [1]
     request = recorded[0]
     assert request.full_url.startswith("https://pc.rockp.in/fs/list")
@@ -53,31 +53,31 @@ def testpostsendsauthheaderandjson(monkeypatch: pytest.MonkeyPatch) -> None:
     assert "Chrome" in request.get_header("User-agent")
 
 
-def testreadtextusesdownloadnotnumberedread(monkeypatch: pytest.MonkeyPatch) -> None:
+def testcontact(monkeypatch: pytest.MonkeyPatch) -> None:
     recorded: list = []
-    agent = makeagent(monkeypatch, "\ufeff{\"ok\": true}".encode("utf-8"), recorded)
-    assert agent.readtext("blogauto/x.json") == '{"ok": true}'
+    agent = connect(monkeypatch, "\ufeff{\"ok\": true}".encode("utf-8"), recorded)
+    assert agent.text("blogauto/x.json") == '{"ok": true}'
     assert "/fs/download" in recorded[0].full_url
 
 
-def testexecpayloadcarriesscriptandenv(monkeypatch: pytest.MonkeyPatch) -> None:
+def testbusiness(monkeypatch: pytest.MonkeyPatch) -> None:
     recorded: list = []
-    agent = makeagent(monkeypatch, {"exitcode": 0, "stdout": "hi"}, recorded)
-    agent.runpython("print('hi')", cwd="C:\\x", env={"A": "1"})
+    agent = connect(monkeypatch, {"exitcode": 0, "stdout": "hi"}, recorded)
+    agent.python("print('hi')", cwd="C:\\x", env={"A": "1"})
     payload = json.loads(recorded[0].data.decode())
     assert "print('hi')" in payload["script"]
     assert payload["language"] == "python"
     assert payload["env"] == {"A": "1"}
 
 
-def testhttperrorraises(monkeypatch: pytest.MonkeyPatch) -> None:
+def testraise(monkeypatch: pytest.MonkeyPatch) -> None:
     import urllib.error
 
     def boom(request, timeout=None):
         raise urllib.error.HTTPError(request.full_url, 403, "Forbidden", {}, io.BytesIO(b"error code: 1010"))
 
     monkeypatch.setattr(pcrpc.urllib.request, "urlopen", boom)
-    agent = pcrpc.PcAgent(token="t")
-    with pytest.raises(pcrpc.PcAgentError) as error:
+    agent = pcrpc.Agent(token="t")
+    with pytest.raises(pcrpc.Error) as error:
         agent.health()
     assert "403" in str(error.value)

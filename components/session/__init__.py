@@ -18,65 +18,65 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
 
-from ..errors import SESSIONEXPIRED, SESSIONMISSING
-from . import meta as metamodule
-from .check import BLOGUSERINFOURL, checksession, ensureloggedin
+from ..errors import EXPIRED, MISSING
+from . import meta as meta
+from .check import ENDPOINT, verify, ensure
 from .store import (
-    ALLOWEDCOOKIES,
-    ALLOWEDDOMAINS,
-    NAVERDOMAIN,
-    SessionError,
-    SessionStore,
-    makecookie,
-    cookiesummary,
-    defaultstatepath,
-    filterallowed,
-    hasalllogin,
-    haslogincookies,
-    importcookieheader,
-    isallowedcookie,
-    isexpired,
-    loadstoragestate,
-    parsecookieheader,
-    savestoragestate,
-    statefromcookiesfile,
-    storagestatefromcookies,
-    summarizecookieheader,
+    COOKIES,
+    DOMAINS,
+    DOMAIN,
+    Error,
+    Store,
+    cookie,
+    summary,
+    defaults,
+    filter,
+    both,
+    live,
+    ingest,
+    allowed,
+    expired,
+    readstate,
+    parse,
+    write,
+    filecookies,
+    wrap,
+    names,
     validate,
 )
 
 
-def statefrom(source: Any) -> dict[str, Any]:
+def state(source: Any) -> dict[str, Any]:
     """Cookie header string / cookie list / state mapping → state dict."""
     if isinstance(source, str):
-        return storagestatefromcookies(parsecookieheader(source))
+        return wrap(parse(source))
     if isinstance(source, Mapping):
         cookies = source.get("cookies")
         if isinstance(cookies, list):
             return dict(source)
         if source.get("name") and source.get("value"):
-            return storagestatefromcookies([dict(source)])
-        raise SessionError("세션 사전에는 cookies 목록이 있어야 합니다", exitcode=2)
+            return wrap([dict(source)])
+        raise Error("세션 사전에는 cookies 목록이 있어야 합니다", exitcode=2)
     if isinstance(source, Iterable):
         items = [dict(item) for item in source if isinstance(item, Mapping)]
         if not items:
-            raise SessionError("쿠키가 하나도 없습니다", exitcode=2)
-        return storagestatefromcookies(items)
-    raise SessionError("세션은 쿠키 문자열 · 쿠키 목록 · state 사전 중 하나여야 합니다", exitcode=2)
+            raise Error("쿠키가 하나도 없습니다", exitcode=2)
+        return wrap(items)
+    raise Error("세션은 쿠키 문자열 · 쿠키 목록 · state 사전 중 하나여야 합니다", exitcode=2)
 
 
-def save(source: Any, sessionfile: str | Path | None = None) -> Path:
+def save(source: Any, session: str | Path | None = None) -> Path:
     """Save a Naver session (NID_AUT · NID_SES only) and invalidate the blogid cache."""
-    return SessionStore(sessionfile).save(statefrom(source))
+    return Store(session).save(state(source))
 
 
-def clear(sessionfile: str | Path | None = None) -> bool:
+def clear(session: str | Path | None = None) -> bool:
     """Delete the saved session file and its blogid cache. True if a file was removed."""
-    return SessionStore(sessionfile).clear()
+    return Store(session).clear()
 
 
 def status(
-    sessionfile: str | Path | None = None,
+    session: str | Path | None = None,
     *,
     check: bool = False,
     fetcher: Callable[..., str] | None = None,
@@ -85,71 +85,71 @@ def status(
     """Session metadata only (never cookie values).
 
     With ``check=True`` the session is also verified live against Naver and the
-    result is put under ``"checked"``; a missing session raises ``SESSIONMISSING``
-    and a logged-out one raises ``SESSIONEXPIRED``.
+    result is put under ``"checked"``; a missing session raises ``MISSING``
+    and a logged-out one raises ``EXPIRED``.
     """
-    store = SessionStore(sessionfile)
+    store = Store(session)
     summary = store.summary()
     payload: dict[str, Any] = {
         "found": bool(summary["found"]),
-        "haslogin": bool(summary["haslogin"]),
+        "valid": bool(summary["valid"]),
         "names": list(summary["names"]),
         "cookies": int(summary["cookies"]),
-        "expiresat": summary["expiresat"],
+        "expires": summary["expires"],
         "path": str(store.path),
     }
     if not check:
         return payload
     if not payload["found"]:
-        raise SessionError(
+        raise Error(
             "세션 파일이 없습니다 — 브라우저 확장으로 세션을 전달하거나 `components.session.save()` 로 저장해 주세요",
-            code=SESSIONMISSING,
+            code=MISSING,
             details={"path": str(store.path)},
         )
-    result = checksession(path=str(store.path), fetcher=fetcher, timeout=timeout)
+    result = verify(path=str(store.path), fetcher=fetcher, timeout=timeout)
     payload["checked"] = result
-    if not result.get("loggedin"):
-        raise SessionError(
+    if not result.get("signed"):
+        raise Error(
             result.get("reason") or "로그인이 만료됐습니다 — 브라우저에서 다시 로그인해 주세요",
-            code=SESSIONEXPIRED,
+            code=EXPIRED,
             details={"path": str(store.path)},
         )
     state = store.load()
-    if state is not None and result.get("blogid"):
-        metamodule.writemeta(store.path, state, result["blogid"], result.get("nickname"))
+    if state is not None and result.get("id"):
+        meta.write(store.path, state, result["id"], result.get("nick"))
     return payload
 
 
 def check(
-    sessionfile: str | Path | None = None,
+    session: str | Path | None = None,
     *,
     state: Mapping[str, Any] | None = None,
     fetcher: Callable[..., str] | None = None,
     timeout: float = 15.0,
-    requirelogin: bool = False,
+    strict: bool = False,
 ) -> dict[str, Any]:
     """Verify the session live through ``BlogUserInfo.naver`` (read-only HTTP).
 
     Returns ``{"loggedin", "blogid", "nickname", "httpstatus", ...}`` and refreshes
     the blogid cache when logged in. With ``requirelogin=True`` a logged-out
-    session raises ``SESSIONEXPIRED``.
+    session raises ``EXPIRED``.
     """
-    store = SessionStore(sessionfile)
-    result = checksession(state, path=str(store.path), fetcher=fetcher, timeout=timeout)
-    if result.get("loggedin") and result.get("blogid") and store.path.exists():
+    store = Store(session)
+    result = verify(state, path=str(store.path), fetcher=fetcher, timeout=timeout)
+    if result.get("signed") and result.get("id") and store.path.exists():
         current = state if state is not None else store.load()
         if current is not None:
-            metamodule.writemeta(store.path, current, result["blogid"], result.get("nickname"))
-    if requirelogin and not result.get("loggedin"):
-        raise SessionError(
+            meta.write(store.path, current, result["id"], result.get("nick"))
+    if strict and not result.get("signed"):
+        raise Error(
             result.get("reason") or "로그인이 만료됐습니다 — 브라우저에서 다시 로그인해 주세요",
-            code=SESSIONEXPIRED,
+            code=EXPIRED,
         )
     return result
 
 
 def pair(
-    tokenfile: str | Path | None = None,
+    token: str | Path | None = None,
     *,
     rotate: bool = False,
     reveal: bool = False,
@@ -157,27 +157,27 @@ def pair(
     """Create (or rotate) the extension pairing token file. The token value is never logged."""
     from . import receiver
 
-    path = receiver.tokenpath(tokenfile)
+    path = receiver.where(token)
     if rotate:
-        token, created = receiver.rotatetoken(path), True
+        key, created = receiver.rotate(path), True
     else:
-        token, created = receiver.ensuretoken(path)
-    payload: dict[str, Any] = {"tokenfile": str(path), "created": bool(created), "rotated": bool(rotate)}
+        key, created = receiver.ensure(path)
+    payload: dict[str, Any] = {"path": str(path), "created": bool(created), "rotated": bool(rotate)}
     if reveal:
-        payload["token"] = token
+        payload["token"] = key
     return payload
 
 
 def serve(
     port: int | None = None,
     *,
-    sessionfile: str | Path | None = None,
-    tokenfile: str | Path | None = None,
+    session: str | Path | None = None,
+    token: str | Path | None = None,
 ) -> int:
     """Run the loopback receiver (127.0.0.1:8766 by default) until interrupted."""
     from . import receiver
 
-    return receiver.serve(port, sessionpath=sessionfile, tokenfile=tokenfile)
+    return receiver.serve(port, session=session, token=token)
 
 
 __all__ = [

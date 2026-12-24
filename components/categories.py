@@ -19,17 +19,17 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable, Mapping
 
 from . import net
-from .errors import CATEGORYNOTFOUND, ComponentError
+from .errors import CATEGORY, Fault
 
-CATEGORYAPI = "https://m.blog.naver.com/api/blogs/{blogid}/category-list"
+API = "https://m.blog.naver.com/api/blogs/{id}/category-list"
 SOURCE = "m.blog.naver.com"
 FETCH = Callable[..., str]
 
 
-class CategoryError(ComponentError):
+class Error(Fault):
     """카테고리를 읽지 못했을 때."""
 
-    code = CATEGORYNOTFOUND
+    code = CATEGORY
     exitcode = 1
 
     def __init__(self, message: str, *, status: int = 0, code: str | None = None) -> None:
@@ -42,48 +42,48 @@ class Category:
 
     no: str
     name: str
-    parentno: str = ""
-    parentname: str = ""
-    openyn: bool = True
-    postcount: int = 0
-    categorytype: str = "B"
+    parent: str = ""
+    ancestor: str = ""
+    open: bool = True
+    posts: int = 0
+    type: str = "B"
     blocked: bool = False
-    newpost: bool = False
+    new: bool = False
     depth: int = 0
     path: str = ""
     children: list["Category"] = field(default_factory=list)
 
-    def todict(self) -> dict[str, Any]:
+    def dump(self) -> dict[str, Any]:
         return {
             "no": self.no,
             "name": self.name,
-            "parentNo": self.parentno,
-            "parentName": self.parentname,
+            "parent": self.parent,
+            "ancestor": self.ancestor,
             "depth": self.depth,
             "path": self.path,
-            "openYn": self.openyn,
-            "postCount": self.postcount,
-            "categoryType": self.categorytype,
+            "open": self.open,
+            "posts": self.posts,
+            "categoryType": self.type,
             "blocked": self.blocked,
-            "newPost": self.newpost,
+            "new": self.new,
         }
 
-    def totree(self) -> dict[str, Any]:
-        out = self.todict()
-        out["children"] = [child.totree() for child in self.children]
+    def tree(self) -> dict[str, Any]:
+        out = self.dump()
+        out["children"] = [child.tree() for child in self.children]
         return out
 
 
-def parsecategories(payload: Mapping[str, Any] | str) -> list[Category]:
+def parse(payload: Mapping[str, Any] | str) -> list[Category]:
     """``category-list`` 응답 → 평면 분류 목록(부모 이름·깊이·경로 채움)."""
-    data: Any = payload if isinstance(payload, Mapping) else net.parsejson(str(payload))
+    data: Any = payload if isinstance(payload, Mapping) else net.parse(str(payload))
     if not isinstance(data, Mapping):
-        raise CategoryError("카테고리 응답이 사전이 아닙니다")
+        raise Error("카테고리 응답이 사전이 아닙니다")
     if data.get("isSuccess") is False:
-        raise CategoryError("네이버가 카테고리를 내주지 않았습니다 — 블로그 아이디와 공개 범위를 확인해 주세요")
+        raise Error("네이버가 카테고리를 내주지 않았습니다 — 블로그 아이디와 공개 범위를 확인해 주세요")
     result = data.get("result")
     if not isinstance(result, Mapping):
-        raise CategoryError("카테고리 응답에 result 가 없습니다")
+        raise Error("카테고리 응답에 result 가 없습니다")
 
     byno: dict[str, Category] = {}
     order: list[str] = []
@@ -93,112 +93,112 @@ def parsecategories(payload: Mapping[str, Any] | str) -> list[Category]:
         if item.get("categoryType") == "S" or item.get("categoryNo") in (None, ""):
             continue
         no = str(item.get("categoryNo"))
-        parent = item.get("parentCategoryNo")
-        parentno = "" if parent in (None, "", 0, "0") else str(parent)
+        up = item.get("parentCategoryNo")
+        up = "" if up in (None, "", 0, "0") else str(up)
         try:
-            postcount = int(item.get("postCnt") or 0)
+            posts = int(item.get("postCnt") or 0)
         except (TypeError, ValueError):
-            postcount = 0
+            posts = 0
         category = Category(
             no=no,
             name=str(item.get("categoryName") or "").strip() or f"카테고리 {no}",
-            parentno=parentno,
-            openyn=bool(item.get("openYN", True)),
-            postcount=postcount,
-            categorytype=str(item.get("categoryType") or "B"),
+            parent=up,
+            open=bool(item.get("openYN", True)),
+            posts=posts,
+            type=str(item.get("categoryType") or "B"),
             blocked=bool(item.get("categoryBlocked")),
-            newpost=bool(item.get("newPostExist")),
+            new=bool(item.get("newPostExist")),
         )
         byno[no] = category
         order.append(no)
 
     for no in order:
         category = byno[no]
-        parent = byno.get(category.parentno)
-        if parent is None:
+        up = byno.get(category.parent)
+        if up is None:
             # 부모가 숨김(S)이거나 목록에 없다 — 뿌리로 둔다.
-            category.parentno = ""
+            category.parent = ""
             category.depth = 0
             category.path = category.name
             continue
-        category.parentname = parent.name
+        category.ancestor = up.name
         depth = 0
-        node = parent
+        node = up
         seen = {category.no}
         while node is not None and node.no not in seen:
             seen.add(node.no)
             depth += 1
-            node = byno.get(node.parentno)
+            node = byno.get(node.parent)
         category.depth = depth
-        category.path = f"{parent.path} > {category.name}" if parent.path else category.name
+        category.path = f"{up.path} > {category.name}" if up.path else category.name
 
     for no in order:
         category = byno[no]
-        if category.parentno:
-            byno[category.parentno].children.append(category)
+        if category.parent:
+            byno[category.parent].children.append(category)
     return [byno[no] for no in order]
 
 
-def categoryresult(blogid: str, payload: Mapping[str, Any] | str) -> dict[str, Any]:
+def shape(id: str, payload: Mapping[str, Any] | str) -> dict[str, Any]:
     """응답 → ``{blogId, count, postCount, flat, tree}``."""
-    flat = parsecategories(payload)
-    data: Any = payload if isinstance(payload, Mapping) else net.parsejson(str(payload))
+    flat = parse(payload)
+    data: Any = payload if isinstance(payload, Mapping) else net.parse(str(payload))
     result = (data or {}).get("result") if isinstance(data, Mapping) else {}
     total = (result or {}).get("mylogPostCount")
     return {
         "source": SOURCE,
-        "blogId": blogid,
+        "blog": id,
         "count": len(flat),
-        "postCount": int(total) if isinstance(total, int) else None,
-        "flat": [category.todict() for category in flat],
-        "tree": [category.totree() for category in flat if not category.parentno],
+        "posts": int(total) if isinstance(total, int) else None,
+        "flat": [category.dump() for category in flat],
+        "tree": [category.tree() for category in flat if not category.parent],
     }
 
 
-def fetchcategories(
-    blogid: str,
+def fetch(
+    id: str,
     *,
-    storagestate: Mapping[str, Any] | str | None = None,
+    state: Mapping[str, Any] | str | None = None,
     cookies: Iterable[Mapping[str, Any]] | None = None,
     cookie: str | None = None,
     timeout: float = 15.0,
     fetcher: FETCH | None = None,
 ) -> dict[str, Any]:
     """블로그 분류를 읽는다 — 공개 블로그는 세션 없이도 된다."""
-    blogid = str(blogid or "").strip()
-    if not blogid:
-        raise CategoryError("블로그 아이디가 비었습니다")
-    url = CATEGORYAPI.format(blogid=net.quote(blogid))
+    id = str(id or "").strip()
+    if not id:
+        raise Error("블로그 아이디가 비었습니다")
+    url = API.format(id=net.quote(id))
     headers = {
-        "Referer": f"https://m.blog.naver.com/{blogid}",
-        "Accept": net.ACCEPTJSON,
-        "User-Agent": net.UAMOBILE,
+        "Referer": f"https://m.blog.naver.com/{id}",
+        "Accept": net.JSON,
+        "User-Agent": net.PHONE,
     }
-    cookievalue = net.cookieheader(cookies=cookies, cookie=cookie, storagestate=storagestate)
-    fetch = fetcher or net.fetchtext
+    line = net.header(cookies=cookies, cookie=cookie, state=state)
+    fetch = fetcher or net.text
     try:
-        text = fetch(url, headers=headers, cookie=cookievalue, timeout=timeout)
-    except net.NetError as error:
+        text = fetch(url, headers=headers, cookie=line, timeout=timeout)
+    except net.Error as error:
         if error.status in (401, 403):
-            raise CategoryError(
+            raise Error(
                 "이 블로그의 카테고리는 로그인해야 열립니다 — 세션(확장 전달 또는 --storage-state)을 주세요",
                 status=error.status,
             ) from error
         if error.status == 404:
-            raise CategoryError(f"블로그를 찾지 못했습니다: {blogid}", status=error.status) from error
-        raise CategoryError(str(error), status=error.status) from error
-    return categoryresult(blogid, text)
+            raise Error(f"블로그를 찾지 못했습니다: {id}", status=error.status) from error
+        raise Error(str(error), status=error.status) from error
+    return shape(id, text)
 
 
-def flatnames(result: Mapping[str, Any]) -> list[str]:
+def names(result: Mapping[str, Any]) -> list[str]:
     """``path`` 목록 — 사람이 읽는 요약."""
     return [str(item.get("path") or item.get("name")) for item in result.get("flat") or []]
 
 
-def summarylines(result: Mapping[str, Any]) -> str:
+def lines(result: Mapping[str, Any]) -> str:
     """사람이 읽는 한눈 요약."""
-    lines = [f"카테고리 {result.get('count', 0)}개 (글 {result.get('postCount') or '?'}개)"]
+    lines = [f"카테고리 {result.get('count', 0)}개 (글 {result.get('posts') or '?'}개)"]
     for item in result.get("flat") or []:
         indent = "  " * int(item.get("depth") or 0)
-        lines.append(f"{indent}- {item.get('name')} ({item.get('no')}) · 글 {item.get('postCount', 0)}")
+        lines.append(f"{indent}- {item.get('name')} ({item.get('no')}) · 글 {item.get('posts', 0)}")
     return "\n".join(lines)

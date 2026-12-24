@@ -9,23 +9,23 @@ from __future__ import annotations
 from typing import Any, Callable, Mapping
 
 from ..editor import jsbridge
-from .plan import NotConfigured, PublishError
+from .plan import Missing, Error
 
 Call = Callable[..., Any]
 
 
-def fetchblogid(call: Call) -> dict[str, Any]:
-    data = call(jsbridge.fetchblogidscript()) or {}
+def blog(call: Call) -> dict[str, Any]:
+    data = call(jsbridge.blog()) or {}
     result = (data.get("result") if isinstance(data, Mapping) else None) or {}
     if not result.get("isLoggedIn") or not result.get("domainIdOrUserId"):
-        raise NotConfigured("네이버에 로그인돼 있지 않습니다 — 세션 쿠키를 확인해 주세요", code="SESSIONMISSING")
-    return {"blogId": result["domainIdOrUserId"], "nickName": result.get("nickName") or ""}
+        raise Missing("네이버에 로그인돼 있지 않습니다 — 세션 쿠키를 확인해 주세요", code="missing")
+    return {"blog": result["domainIdOrUserId"], "nick": result.get("nickName") or ""}
 
 
-def fetchcategories(call: Call, blogid: str) -> list[dict[str, str]]:
-    data = call(jsbridge.fetchcategoriesscript(), blogid) or {}
+def fetch(call: Call, id: str) -> list[dict[str, str]]:
+    data = call(jsbridge.categories(), id) or {}
     if not data.get("isSuccess"):
-        raise PublishError(f"카테고리를 읽지 못했습니다: {data.get('error') or '응답 거부'}", code="CATEGORYNOTFOUND")
+        raise Error(f"카테고리를 읽지 못했습니다: {data.get('error') or '응답 거부'}", code="category")
     out = []
     for item in (data.get("result") or {}).get("mylogCategoryList") or []:
         if item.get("categoryType") == "S" or item.get("categoryNo") is None:
@@ -34,27 +34,27 @@ def fetchcategories(call: Call, blogid: str) -> list[dict[str, str]]:
             {
                 "no": str(item["categoryNo"]),
                 "name": str(item.get("categoryName") or "").strip() or f"카테고리 {item['categoryNo']}",
-                "parentNo": "" if item.get("parentCategoryNo") is None else str(item["parentCategoryNo"]),
+                "parent": "" if item.get("parentCategoryNo") is None else str(item["parentCategoryNo"]),
             }
         )
     return out
 
 
-def fetchoglink(call: Call, blogid: str, link: str) -> dict[str, Any]:
-    data = call(jsbridge.fetchoglinkscript(), {"blogId": blogid, "link": link}) or {}
+def card(call: Call, id: str, link: str) -> dict[str, Any]:
+    data = call(jsbridge.link(), {"blog": id, "link": link}) or {}
     if data.get("error"):
-        raise PublishError(f"링크 정보를 못 받았습니다: {data['error']}")
+        raise Error(f"링크 정보를 못 받았습니다: {data['error']}")
     return data
 
 
-def fetchstaticmap(call: Call, blogid: str, latitude: float, longitude: float) -> str:
-    data = call(jsbridge.fetchstaticmapscript(), {"blogId": blogid, "lat": latitude, "lng": longitude}) or {}
+def static(call: Call, id: str, latitude: float, longitude: float) -> str:
+    data = call(jsbridge.static(), {"blog": id, "lat": latitude, "lng": longitude}) or {}
     if not data.get("url"):
-        raise PublishError(f"지도 그림 주소를 못 받았습니다: {data.get('error') or '주소 없음'}")
+        raise Error(f"지도 그림 주소를 못 받았습니다: {data.get('error') or '주소 없음'}")
     return str(data["url"])
 
 
-def prepareforpublish(call: Call, blogid: str, document: dict[str, Any], warnings: list[str]) -> dict[str, Any]:
+def prepare(call: Call, id: str, document: dict[str, Any], warnings: list[str]) -> dict[str, Any]:
     """링크 서명·지도 그림을 채운다. 실패해도 나머지는 발행한다."""
     signs: dict[str, Any] = {}
     links = {
@@ -64,7 +64,7 @@ def prepareforpublish(call: Call, blogid: str, document: dict[str, Any], warning
     }
     for link in links:
         try:
-            signs[link] = fetchoglink(call, blogid, link)
+            signs[link] = card(call, id, link)
         except Exception as error:  # noqa: BLE001
             warnings.append(f"링크 카드를 뺐습니다 ({link}): {error}")
     for component in document.get("components") or []:
@@ -76,9 +76,9 @@ def prepareforpublish(call: Call, blogid: str, document: dict[str, Any], warning
         latlng = places[0].get("latlng") or {}
         try:
             component["thumbnail"] = {
-                "src": fetchstaticmap(
+                "src": static(
                     call,
-                    blogid,
+                    id,
                     latlng.get("latitude", 0),
                     latlng.get("longitude", 0),
                 ),

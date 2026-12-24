@@ -17,17 +17,17 @@ except ImportError:  # pragma: no cover - 직접 실행
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
     from components.editor.version import VERSION
 
-EDITORDIR = Path(__file__).resolve().parent
-SRCDIR = EDITORDIR / "src"
-OUTFILE = EDITORDIR / "bridge.js"
+HERE = Path(__file__).resolve().parent
+SRC = HERE / "src"
+OUT = HERE / "bridge.js"
 MODULES = ("selects.js", "core.js", "images.js", "document.js", "dialog.js", "api.js")
 
 HEADER = """/**
  * components 브라우저 브릿지 — 네이버 글쓰기 화면 안에서만 도는 순수 JS.
  *
  * 사용자 PC·크롬 확장이 필요 없다. 피클의 browser_evaluate(또는 Playwright의
- * page.evaluate)로 이 파일을 한 번 실행해 두면 window.nbBridge 가 생기고, 그 뒤로는
- * nbBridge.* 함수만 부르면 된다. chrome.* API 는 하나도 쓰지 않는다.
+ * page.evaluate)로 이 파일을 한 번 실행해 두면 window.pen 이 생기고, 그 뒤로는
+ * pen.* 함수만 부르면 된다. chrome.* API 는 하나도 쓰지 않는다.
  *
  * 편집기는 보통 iframe(name="mainFrame") 안에 살고 SmartEditor 는 그 프레임의
  * 자바스크립트다. 다만 postwrite 로 바로 열면 iframe 없이 최상위 창에 그대로
@@ -46,10 +46,10 @@ HEADER = """/**
 FOOTER = "})();\n"
 
 
-def buildsource() -> str:
+def assemble() -> str:
     parts = [HEADER.replace("nbversion", VERSION)]
     for name in MODULES:
-        path = SRCDIR / name
+        path = SRC / name
         text = path.read_text(encoding="utf-8").rstrip("\n")
         parts.append(f"\n  // ===== {name} =====\n")
         parts.append(text + "\n")
@@ -60,16 +60,16 @@ def buildsource() -> str:
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     check = "--check" in args
-    source = buildsource()
+    source = assemble()
     if check:
-        current = OUTFILE.read_text(encoding="utf-8") if OUTFILE.exists() else ""
+        current = OUT.read_text(encoding="utf-8") if OUT.exists() else ""
         if current != source:
             print("bridge.js 가 src 와 다릅니다 — python -m components.editor.build 를 실행하세요", file=sys.stderr)
             return 1
         print(f"bridge.js ok (version {VERSION})")
         return 0
-    OUTFILE.write_text(source, encoding="utf-8")
-    print(f"wrote {OUTFILE.name} (version {VERSION}, {len(source)} bytes)")
+    OUT.write_text(source, encoding="utf-8")
+    print(f"wrote {OUT.name} (version {VERSION}, {len(source)} bytes)")
     return 0
 
 

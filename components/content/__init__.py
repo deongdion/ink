@@ -2,39 +2,36 @@
 
 from __future__ import annotations
 
-from .blocks import SLOTS, createblock, isanimatedsticker, parseslot, splitalign, stickerurl
-from .fill import FillResult, Layout, applycontent, documentfromtemplate, fill, withrepresentimage
-from .publishform import Upload, topublishdocument
-from .registry import BlockContext, BlockRegistry, RegistryError, defaultregistry
-from .templates import BlockSpec, Template, TemplateError, listtemplates, savetemplate, templatesdir
-from .theme import Theme, ThemeError, loadtheme
+from .blocks import SLOTS, make, animated, parse, split, sticker
+from .fill import Result, Layout, paint, blank, fill, lead
+from .publishform import Upload, build
+from .registry import Context, Registry, default
+from .templates import Spec, Template, names, save, home
+from .theme import Theme, load
 
 __all__ = [
     "SLOTS",
-    "BlockContext",
-    "BlockRegistry",
-    "BlockSpec",
-    "FillResult",
+    "Context",
+    "Registry",
+    "Spec",
+    "Result",
     "Layout",
-    "RegistryError",
     "Template",
-    "TemplateError",
     "Theme",
-    "ThemeError",
     "Upload",
-    "applycontent",
-    "createblock",
-    "defaultregistry",
-    "documentfromtemplate",
+    "paint",
+    "make",
+    "default",
+    "blank",
     "fill",
-    "isanimatedsticker",
-    "listtemplates",
-    "loadtheme",
-    "parseslot",
-    "savetemplate",
-    "splitalign",
-    "stickerurl",
-    "templatesdir",
-    "topublishdocument",
-    "withrepresentimage",
+    "animated",
+    "names",
+    "load",
+    "parse",
+    "save",
+    "home",
+    "split",
+    "sticker",
+    "build",
+    "lead",
 ]

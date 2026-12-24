@@ -13,13 +13,13 @@ from __future__ import annotations
 import re
 from typing import Any
 
-MINCOLS, MAXCOLS = 2, 6
-MINROWS, MAXROWS = 2, 12
-MAXCELL = 80
+FEW, MANY = 2, 6
+SHORT, LONG = 2, 12
+CELL = 80
 #: 머리글 행 배경 — 네이버 표 프리셋(table_layout1) 머리글과 같은 연회색
-HEADERBG = "#f7f7f7"
+HEADER = "#f7f7f7"
 #: 안내 박스(body) 배경 — 테두리만 두고 배경은 비운다
-BOXBG = ""
+SHADE = ""
 
 BOLD = re.compile(r"\*\*(.+?)\*\*")
 #: 값을 모른다는 표시 — 첫 칸(이름) 말고 전부 이것뿐인 행은 표에 둘 이유가 없다
@@ -31,37 +31,37 @@ ROW = re.compile(r"^\s*\|.*\|\s*$")
 RULE = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$")
 
 
-def makecell(value: Any) -> str:
+def cell(value: Any) -> str:
     text = re.sub(r"\s+", " ", str(value or "")).strip()
-    return text[:MAXCELL]
+    return text[:CELL]
 
 
-def normalizerows(raw: Any) -> list[list[str]] | None:
+def normalize(raw: Any) -> list[list[str]] | None:
     """행 목록을 직사각형으로 맞춘다. 표라고 할 수 없으면 ``None``."""
     if not isinstance(raw, list):
         return None
-    rows = [[makecell(c) for c in row][:MAXCOLS] for row in raw if isinstance(row, list)]
+    rows = [[cell(c) for c in row][:MANY] for row in raw if isinstance(row, list)]
     rows = [row for row in rows if any(row)]
     if rows:
         head, body = rows[0], rows[1:]
         body = [row for row in body if any(cell and not UNKNOWN.match(cell) for cell in row[1:])]
-        rows = ([head] + body)[:MAXROWS]
-    if len(rows) < MINROWS:
+        rows = ([head] + body)[:LONG]
+    if len(rows) < SHORT:
         return None
     width = max(len(row) for row in rows)
-    if width < MINCOLS:
+    if width < FEW:
         return None
     return [row + [""] * (width - len(row)) for row in rows]
 
 
-def splitrow(line: str) -> list[str]:
+def split(line: str) -> list[str]:
     inner = line.strip()
     inner = inner[1:] if inner.startswith("|") else inner
     inner = inner[:-1] if inner.endswith("|") else inner
     return [part.strip() for part in inner.split("|")]
 
 
-def splitmarkdown(text: str) -> tuple[str, list[list[list[str]]]]:
+def markdown(text: str) -> tuple[str, list[list[list[str]]]]:
     """본문에서 마크다운 표 덩어리를 떼어 낸다 → ``(남은 본문, 표들)``.
 
     본문에 ``| a | b |`` 를 그대로 두면 기호가 글자로 발행된다. 표로 바꿀 수 있는
@@ -80,7 +80,7 @@ def splitmarkdown(text: str) -> tuple[str, list[list[list[str]]]]:
             while j < len(lines) and (ROW.match(lines[j]) or RULE.match(lines[j])):
                 block.append(lines[j])
                 j += 1
-            rows = normalizerows([splitrow(line) for line in block if not RULE.match(line)])
+            rows = normalize([split(line) for line in block if not RULE.match(line)])
             if rows:
                 tables.append(rows)
                 i = j
@@ -91,7 +91,7 @@ def splitmarkdown(text: str) -> tuple[str, list[list[list[str]]]]:
     return rest, tables
 
 
-def makenodes(cellid: str, text: str, bold: bool) -> list[dict[str, Any]]:
+def runs(stem: str, text: str, bold: bool) -> list[dict[str, Any]]:
     """셀 글자 — ``**굵게**`` 표시는 굵은 조각으로, 머리글은 통째로 굵게."""
     nodes: list[dict[str, Any]] = []
     cursor = 0
@@ -105,21 +105,21 @@ def makenodes(cellid: str, text: str, bold: bool) -> list[dict[str, Any]]:
     for value, strong in parts:
         if not value:
             continue
-        node: dict[str, Any] = {"id": f"{cellid}-n{len(nodes)}", "value": value, "@ctype": "textNode"}
+        node: dict[str, Any] = {"id": f"{stem}-n{len(nodes)}", "value": value, "@ctype": "textNode"}
         if strong:
             node["style"] = {"bold": True, "@ctype": "nodeStyle"}
         nodes.append(node)
-    return nodes or [{"id": f"{cellid}-n0", "value": "", "@ctype": "textNode"}]
+    return nodes or [{"id": f"{stem}-n0", "value": "", "@ctype": "textNode"}]
 
 
 def component(
-    blockid: str,
+    slug: str,
     rows: list[list[str]],
     header: bool = True,
     *,
-    headerbg: str = HEADERBG,
-    headercolor: str | None = None,
-    cellcolor: str | None = None,
+    shade: str = HEADER,
+    head: str | None = None,
+    body: str | None = None,
 ) -> dict[str, Any]:
     """행·열 → 네이버 표 컴포넌트. 첫 행은 머리글(연회색 + 굵게).
 
@@ -128,40 +128,40 @@ def component(
     """
     columns = max(len(row) for row in rows)
     width = round(100 / columns, 2)
-    outrows = []
+    out = []
     for r, row in enumerate(rows):
         cells = []
         for c, text in enumerate(row):
-            cellid = f"{blockid}-r{r}c{c}"
-            ishead = header and r == 0
-            nodes = makenodes(cellid, text, ishead)
-            color = headercolor if ishead else cellcolor
+            stem = f"{slug}-r{r}c{c}"
+            top = header and r == 0
+            nodes = runs(stem, text, top)
+            color = head if top else body
             if color:
                 for node in nodes:
                     node["style"] = {**(node.get("style") or {}), "color": color}
             cell: dict[str, Any] = {
-                "id": cellid,
+                "id": stem,
                 "colSpan": 1,
                 "rowSpan": 1,
                 "width": width,
-                "value": [{"id": f"{cellid}-p", "nodes": nodes, "@ctype": "paragraph"}],
+                "value": [{"id": f"{stem}-p", "nodes": nodes, "@ctype": "paragraph"}],
                 "@ctype": "tableCell",
             }
-            if ishead:
-                cell["backgroundColor"] = headerbg
+            if top:
+                cell["backgroundColor"] = shade
             cells.append(cell)
-        outrows.append({"id": f"{blockid}-r{r}", "cells": cells, "@ctype": "tableRow"})
+        out.append({"id": f"{slug}-r{r}", "cells": cells, "@ctype": "tableRow"})
     return {
-        "id": blockid,
+        "id": slug,
         "layout": "default",
         "width": 100,
         "columnCount": columns,
-        "rows": outrows,
+        "rows": out,
         "@ctype": "table",
     }
 
 
-def box(blockid: str, title: str, lines: list[dict[str, str]]) -> dict[str, Any]:
+def box(slug: str, title: str, lines: list[dict[str, str]]) -> dict[str, Any]:
     """안내 박스 — 테두리 있는 1열 표.
 
     제목이 있으면 첫 행 = 제목(연회색·굵게·가운데). 다음 행 = 셀 하나에 줄마다
@@ -170,17 +170,17 @@ def box(blockid: str, title: str, lines: list[dict[str, str]]) -> dict[str, Any]
     (``tel:`` 도 받는다).
     """
 
-    def paragraph(cellid: str, index: int, text: str, url: str = "", bold: bool = False) -> dict[str, Any]:
-        node: dict[str, Any] = {"id": f"{cellid}-p{index}-n", "value": text, "@ctype": "textNode"}
+    def paragraph(stem: str, index: int, text: str, url: str = "", bold: bool = False) -> dict[str, Any]:
+        node: dict[str, Any] = {"id": f"{stem}-p{index}-n", "value": text, "@ctype": "textNode"}
         if bold:
             node["style"] = {"bold": True, "@ctype": "nodeStyle"}
         if url:
             node["link"] = {"url": url, "@ctype": "urlLink"}
-        return {"id": f"{cellid}-p{index}", "nodes": [node], "style": {"align": "center"}, "@ctype": "paragraph"}
+        return {"id": f"{stem}-p{index}", "nodes": [node], "style": {"align": "center"}, "@ctype": "paragraph"}
 
     def row(r: int, value: list[dict[str, Any]], head: bool) -> dict[str, Any]:
         cell: dict[str, Any] = {
-            "id": f"{blockid}-r{r}c0",
+            "id": f"{slug}-r{r}c0",
             "colSpan": 1,
             "rowSpan": 1,
             "width": 100,
@@ -188,24 +188,24 @@ def box(blockid: str, title: str, lines: list[dict[str, str]]) -> dict[str, Any]
             "@ctype": "tableCell",
         }
         if head:
-            cell["backgroundColor"] = HEADERBG
-        return {"id": f"{blockid}-r{r}", "cells": [cell], "@ctype": "tableRow"}
+            cell["backgroundColor"] = HEADER
+        return {"id": f"{slug}-r{r}", "cells": [cell], "@ctype": "tableRow"}
 
     rows = []
     if title:
-        rows.append(row(0, [paragraph(f"{blockid}-r0c0", 0, title, bold=True)], True))
-    bodyid = f"{blockid}-r{len(rows)}c0"
-    body = [paragraph(bodyid, i, line["text"], line.get("url") or "") for i, line in enumerate(lines)]
+        rows.append(row(0, [paragraph(f"{slug}-r0c0", 0, title, bold=True)], True))
+    floor = f"{slug}-r{len(rows)}c0"
+    body = [paragraph(floor, i, line["text"], line.get("url") or "") for i, line in enumerate(lines)]
     rows.append(row(len(rows), body, False))
-    return {"id": blockid, "layout": "default", "width": 100, "columnCount": 1, "rows": rows, "@ctype": "table"}
+    return {"id": slug, "layout": "default", "width": 100, "columnCount": 1, "rows": rows, "@ctype": "table"}
 
 
-def blank(blockid: str) -> dict[str, Any]:
+def blank(slug: str) -> dict[str, Any]:
     """빈 표 — 3열 3행(템플릿에서 표 자리를 만들 때)."""
-    return component(blockid, [["", "", ""] for unused in range(3)])
+    return component(slug, [["", "", ""] for unused in range(3)])
 
 
-def rowsof(table: dict[str, Any]) -> list[list[str]]:
+def grid(table: dict[str, Any]) -> list[list[str]]:
     """표 컴포넌트 → 셀 글자 행렬 (미리보기·역설계용)."""
     out = []
     for row in table.get("rows") or []:

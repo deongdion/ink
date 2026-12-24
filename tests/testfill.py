@@ -2,44 +2,44 @@ from __future__ import annotations
 
 from components.content import blocks
 from components.content.fill import (
-    applycontent,
-    documentfromtemplate,
+    paint,
+    blank,
     fill,
-    headindex,
-    placeinlinelinks,
-    withrepresentimage,
+    spot,
+    attach,
+    lead,
 )
 from components.content.theme import Theme
 
 
-def textsof(component: dict) -> str:
+def read(component: dict) -> str:
     return " ".join(
         "".join(str(node.get("value") or "") for node in paragraph.get("nodes") or [])
         for paragraph in component.get("value") or []
     )
 
 
-def testdocumentfromtemplatetitleandslots() -> None:
-    layout = documentfromtemplate("simple", theme=Theme.default())
+def testslot() -> None:
+    layout = blank("simple", theme=Theme.default())
     types = [component["@ctype"] for component in layout.document["components"]]
     assert types[0] == "documentTitle"
     assert types[1:] == ["text", "image", "text", "text"]
-    assert set(layout.slotbyid.values()) == {"text", "image", "hashtags"}
+    assert set(layout.index.values()) == {"text", "image", "hashtags"}
 
 
-def testimageslotsfitting() -> None:
-    layout = documentfromtemplate("review", imageslots=4, theme=Theme.default())
+def testfitting() -> None:
+    layout = blank("review", slots=4, theme=Theme.default())
     images = [component for component in layout.document["components"] if component["@ctype"] == "image"]
     assert len(images) == 4
 
 
-def testheadslotmarked() -> None:
-    layout = documentfromtemplate("review", theme=Theme.default())
-    assert "text(head)" in layout.slotbyid.values()
-    assert "text(section)" in layout.slotbyid.values()
+def testmarked() -> None:
+    layout = blank("review", theme=Theme.default())
+    assert "text(head)" in layout.index.values()
+    assert "text(section)" in layout.index.values()
 
 
-def testfillsimple() -> None:
+def testsimple() -> None:
     result = fill(
         "simple",
         {"title": "제목", "texts": ["첫 문단", "둘째 문단"], "hashtags": ["태그"]},
@@ -47,24 +47,24 @@ def testfillsimple() -> None:
     )
     components = result.document["components"]
     assert components[0]["title"][0]["nodes"][0]["value"] == "제목"
-    assert textsof(components[1]) == "첫 문단"
-    assert textsof(components[3]) == "둘째 문단"
-    assert textsof(components[4]) == "#태그"
+    assert read(components[1]) == "첫 문단"
+    assert read(components[3]) == "둘째 문단"
+    assert read(components[4]) == "#태그"
 
 
-def testfillheadwithnumbering() -> None:
+def testheading() -> None:
     content = {
         "title": "제목",
         "texts": ["1. 소제목\n본문", "본문2", "본문3", "본문4", "본문5", "본문6", "본문7"],
         "textStyle": {"headingNumber": "1"},
     }
     result = fill("review", content, theme=Theme.default())
-    firsttext = next(c for c in result.document["components"] if c["@ctype"] == "text")
-    assert firsttext["value"][0]["nodes"][0]["value"] == "1. 소제목"
-    assert firsttext["value"][0]["nodes"][0]["style"]["fontSizeCode"] == "fs19"
+    first = next(c for c in result.document["components"] if c["@ctype"] == "text")
+    assert first["value"][0]["nodes"][0]["value"] == "1. 소제목"
+    assert first["value"][0]["nodes"][0]["style"]["fontSizeCode"] == "fs19"
 
 
-def testmarkdowntablebecomestableblock() -> None:
+def testblock() -> None:
     content = {
         "title": "제목",
         "texts": [
@@ -79,7 +79,7 @@ def testmarkdowntablebecomestableblock() -> None:
     assert table["rows"][1]["cells"][0]["value"][0]["nodes"][0]["value"] == "무게"
 
 
-def testtableskeyfillstableslot() -> None:
+def teststable() -> None:
     content = {
         "title": "제목",
         "texts": ["가", "나", "다", "라", "마", "바", "사"],
@@ -90,7 +90,7 @@ def testtableskeyfillstableslot() -> None:
     assert table["rows"][1]["cells"][1]["value"][0]["nodes"][0]["value"] == "1kg"
 
 
-def testquotelayoutfromcontent() -> None:
+def testcontent() -> None:
     content = {
         "title": "제목",
         "texts": ["가", "나", "다", "라", "마", "바", "사"],
@@ -99,21 +99,21 @@ def testquotelayoutfromcontent() -> None:
     result = fill("review", content, theme=Theme.default())
     quote = next(component for component in result.document["components"] if component["@ctype"] == "quotation")
     assert quote["layout"] == "quotationline"
-    assert textsof(quote) == "한 줄"
+    assert read(quote) == "한 줄"
 
 
-def testinlinelinksattail() -> None:
+def testtail() -> None:
     content = {
         "title": "제목",
         "texts": ["첫 칸", "둘째 칸", "셋째 칸"],
-        "inlineLinks": [{"text": "예약하기", "url": "https://example.com", "at": "tail"}],
+        "anchors": [{"text": "예약하기", "url": "https://example.com", "at": "tail"}],
     }
     result = fill("simple", content, theme=Theme.default())
     texts = [
         component
         for component in result.document["components"]
         if component["@ctype"] == "text"
-        and result.slotbyid.get(component["id"]) in ("text", blocks.HEADTEXT, blocks.SECTIONTEXT)
+        and result.index.get(component["id"]) in ("text", blocks.HEADING, blocks.TITLE)
     ]
     last = texts[-1]
     assert any(
@@ -121,25 +121,25 @@ def testinlinelinksattail() -> None:
         for paragraph in last["value"]
         for node in paragraph.get("nodes") or []
     )
-    assert "예약하기" in textsof(last)
+    assert "예약하기" in read(last)
 
 
-def testinlinelinksatfirst() -> None:
+def testfirst() -> None:
     content = {
         "title": "제목",
         "texts": ["첫 칸", "둘째 칸"],
-        "inlineLinks": [{"text": "열기", "url": "https://example.com", "at": "first"}],
+        "anchors": [{"text": "열기", "url": "https://example.com", "at": "first"}],
     }
     result = fill("simple", content, theme=Theme.default())
     first = next(component for component in result.document["components"] if component["@ctype"] == "text")
-    assert "열기" in textsof(first)
+    assert "열기" in read(first)
 
 
-def testinlinelinkwithimagesplitsblock() -> None:
+def testsplit() -> None:
     content = {
         "title": "제목",
         "texts": ["첫 칸", "둘째 칸"],
-        "inlineLinks": [
+        "anchors": [
             {
                 "text": "쿠폰 보기",
                 "url": "https://example.com",
@@ -150,21 +150,21 @@ def testinlinelinkwithimagesplitsblock() -> None:
     }
     result = fill("simple", content, theme=Theme.default())
     ids = [component["id"] for component in result.document["components"]]
-    assert any(blocks.LINKIMAGEMARK in blockid for blockid in ids)
-    assert any(blocks.LINKTEXTMARK in blockid for blockid in ids)
+    assert any(blocks.PIC in slug for slug in ids)
+    assert any(blocks.PART in slug for slug in ids)
 
 
-def testhashtagsanywhere() -> None:
-    content = {"title": "제목", "texts": ["본문"], "hashtags": ["하나", "둘"], "hashtagsAnywhere": True}
+def testanywhere() -> None:
+    content = {"title": "제목", "texts": ["본문"], "hashtags": ["하나", "둘"], "anywhere": True}
     result = fill("simple", content, theme=Theme.default())
     last = result.document["components"][-1]
-    assert last["id"] == blocks.HASHTAGTAILID
-    assert textsof(last) == "#하나 #둘"
+    assert last["id"] == blocks.TAIL
+    assert read(last) == "#하나 #둘"
     # 템플릿의 해시태그 칸은 빠진다
     assert sum(1 for component in result.document["components"] if component["id"].startswith("SE-hashtags")) == 1
 
 
-def testimagesandrepresent() -> None:
+def testrepresent() -> None:
     content = {
         "title": "제목",
         "texts": ["가", "나"],
@@ -174,10 +174,10 @@ def testimagesandrepresent() -> None:
     image = next(component for component in result.document["components"] if component["@ctype"] == "image")
     assert image["src"] == "https://example.com/a.png"
     assert image["represent"] is True
-    assert result.samplesbyid[image["id"]] == ["https://example.com/a.png"]
+    assert result.samples[image["id"]] == ["https://example.com/a.png"]
 
 
-def testhookaddsoverlayandforcesrepresent() -> None:
+def testforce() -> None:
     content = {
         "title": "제목",
         "texts": ["가", "나"],
@@ -190,20 +190,20 @@ def testhookaddsoverlayandforcesrepresent() -> None:
     assert image["overlay"]["align"] == "center"
 
 
-def testhiddenimagekeptashidden() -> None:
-    layout = documentfromtemplate("simple", theme=Theme.default())
+def testinformation() -> None:
+    layout = blank("simple", theme=Theme.default())
     # hidden 슬롯을 직접 넣어 채운다
-    document, slotbyid, unused = applycontent(
+    document, index, unused = paint(
         {
             **layout.document,
             "components": [
                 *layout.document["components"][:-1],
-                blocks.createblock("hidden", "SE-hidden9"),
+                blocks.make("hidden", "SE-hidden9"),
             ],
         },
-        {**layout.slotbyid, "SE-hidden9": "hidden"},
+        {**layout.index, "SE-hidden9": "hidden"},
         {
-            "hiddenImages": [{"src": "https://blogfiles.pstatic.net/x.png?type=w1", "width": 800, "height": 600}],
+            "hidden": [{"src": "https://blogfiles.pstatic.net/x.png?type=w1", "width": 800, "height": 600}],
             "texts": ["가", "나"],
         },
         theme=Theme.default(),
@@ -213,8 +213,8 @@ def testhiddenimagekeptashidden() -> None:
     assert hidden["src"].startswith("https://blogfiles.pstatic.net/")
 
 
-def testmapplace() -> None:
-    layout = documentfromtemplate("place", theme=Theme.default())
+def testplace() -> None:
+    layout = blank("place", theme=Theme.default())
     result = fill(
         "place",
         {
@@ -235,45 +235,45 @@ def testmapplace() -> None:
     assert maps and maps[0]["places"][0]["placeId"] == "12345"
 
 
-def testmapwithoutplaceisremoved() -> None:
+def testcontact() -> None:
     result = fill("place", {"title": "장소", "texts": ["가", "나", "다"]}, theme=Theme.default())
     assert not [component for component in result.document["components"] if component["@ctype"] == "placesMap"]
     assert any(item["slot"] == "map" for item in result.unfilled)
 
 
-def testunfilledreport() -> None:
+def testbusiness() -> None:
     result = fill("simple", {"title": "제목", "texts": ["하나"]}, theme=Theme.default())
     assert [item["slot"] for item in result.unfilled] == ["image", "text"]
     assert result.complete is False
 
 
-def testcustompresetgroupisrebuiltwithcontent() -> None:
-    from components.content.registry import defaultregistry
+def testonline() -> None:
+    from components.content.registry import default
 
     result = fill(
         ["text", "cta", "hashtags"],
         {"title": "제목", "texts": ["본문"], "url": "https://example.com", "text": "확인하세요"},
         theme=Theme.default(),
-        registry=defaultregistry(),
+        registry=default(),
     )
-    links = [component for component in result.document["components"] if component["@ctype"] == "oglink"]
+    links = [component for component in result.document["components"] if component["@ctype"] == 'oglink']
     assert links and links[0]["link"] == "https://example.com"
     text = next(component for component in result.document["components"] if component["@ctype"] == "text")
-    assert textsof(text) == "본문"
+    assert read(text) == "본문"
 
 
-def testthemeappliedbydefault() -> None:
+def testservices() -> None:
     result = fill("simple", {"title": "제목", "texts": ["본문", "둘"]}, theme=Theme.default())
     body = result.document["components"][1]["value"][0]["nodes"][0]
-    assert body["style"]["color"] == Theme.default().textcolor
-    assert body["style"]["fontFamily"] == Theme.default().fontfamily
+    assert body["style"]["color"] == Theme.default().ink
+    assert body["style"]["fontFamily"] == Theme.default().font
 
-    raw = fill("simple", {"title": "제목", "texts": ["본문", "둘"]}, theme=Theme.default(), applytheme=False)
+    raw = fill("simple", {"title": "제목", "texts": ["본문", "둘"]}, theme=Theme.default(), styled=False)
     node = raw.document["components"][1]["value"][0]["nodes"][0]
     assert "style" not in node
 
 
-def testwithrepresentimagenotitlecover() -> None:
+def testsome() -> None:
     document = {
         "components": [
             {"@ctype": "documentTitle", "title": [blocks.paragraph("SE-t", "제목")], "background": None},
@@ -281,34 +281,34 @@ def testwithrepresentimagenotitlecover() -> None:
             {"@ctype": "image", "id": "b", "src": "b.png"},
         ]
     }
-    out = withrepresentimage(document)
+    out = lead(document)
     assert out["components"][1]["represent"] is True
     # 제목 배경은 만들지 않는다 — 숨은 이미지(히든)가 생긴다
     assert out["components"][0]["background"] is None
 
 
-def testwithrepresentimagenoimagesclearsbanner() -> None:
+def testclick() -> None:
     document = {
         "components": [
             {"@ctype": "documentTitle", "title": [blocks.paragraph("SE-t", "제목")], "background": {"image": {"src": "x"}}},
         ]
     }
-    assert withrepresentimage(document)["components"][0]["background"] is None
+    assert lead(document)["components"][0]["background"] is None
 
 
-def testplaceinlinelinksmiddlefloor() -> None:
-    spots = placeinlinelinks(
+def testfloor() -> None:
+    spots = attach(
         ["a", "b", "c", "d"],
         [
             {"text": "상단", "url": "u1", "at": "head"},
-            {"text": "가운데", "url": "u2", "at": "middle", "textIndex": 0},
+            {"text": "가운데", "url": "u2", "at": "middle", "index": 0},
         ],
     )
     assert any(link["text"] == "상단" for links in spots.values() for link in links)
     assert any(link["text"] == "가운데" for links in spots.values() for link in links)
 
 
-def testheadindex() -> None:
-    assert headindex(1) == 0
-    assert headindex(6) == 1
-    assert headindex(2) == 0
+def testindex() -> None:
+    assert spot(1) == 0
+    assert spot(6) == 1
+    assert spot(2) == 0

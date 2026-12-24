@@ -3,89 +3,89 @@ from __future__ import annotations
 import pytest
 
 from components.content import blocks
-from components.content.theme import PRESETS, Theme, ThemeError, loadtheme, parseoverride
+from components.content.theme import PRESETS, Theme, Error, load, parse
 
 
-def testdefaultisaneutraleditorstyle() -> None:
+def teststyle() -> None:
     theme = Theme.default()
-    assert theme.fontfamily == "nanumsquare"
-    assert (theme.titlesize, theme.headsize, theme.bodysize, theme.notesize) == ("fs24", "fs19", "fs15", "fs13")
-    assert theme.textcolor == "#000000"
-    assert theme.mutedcolor == "#666666"
-    assert theme.highlightbg == "#fff3c4"
-    assert theme.strongcolor == "#2563eb"
-    assert theme.tablebordercolor == "#e5e5e5"
-    assert theme.tableheaderbg == "#f2f2f2"
-    assert theme.tableheadercolor == "#000000"
-    assert theme.tablecellcolor == "#333333"
+    assert theme.font == "nanumsquare"
+    assert (theme.section, theme.head, theme.body, theme.note) == ("fs24", "fs19", "fs15", "fs13")
+    assert theme.ink == "#000000"
+    assert theme.muted == "#666666"
+    assert theme.tint == "#fff3c4"
+    assert theme.strong == "#2563eb"
+    assert theme.border == "#e5e5e5"
+    assert theme.bar == "#f2f2f2"
+    assert theme.header == "#000000"
+    assert theme.cell == "#333333"
 
-    style = theme.textstyle
-    assert style["headingSize"] == "fs19"
-    assert style["sectionSize"] == "fs24"
-    assert style["headingBold"] == "1"
-    assert style["fontFamily"] == "nanumsquare"
+    style = theme.sheet
+    assert style["head"] == "fs19"
+    assert style["section"] == "fs24"
+    assert style["heavy"] == "1"
+    assert style["font"] == "nanumsquare"
     assert "myblog" not in theme.description
 
 
-def testclassicpreset() -> None:
+def testpreset() -> None:
     classic = Theme.classic()
-    assert classic.fontfamily == "nanumgothic"
-    assert classic.bodysize == "fs15"
-    assert classic.highlightbg == "#FEF3C7"
+    assert classic.font == "nanumgothic"
+    assert classic.body == "fs15"
+    assert classic.tint == "#FEF3C7"
 
 
-def testpresetsexposed() -> None:
+def testexposed() -> None:
     assert "default" in PRESETS and "classic" in PRESETS
-    assert Theme.load("default").todict() == Theme.default().todict()
+    assert Theme.load("default").dump() == Theme.default().dump()
 
 
-def testbadvaluesrejected() -> None:
-    with pytest.raises(ThemeError):
-        Theme(bodysize="huge")
-    with pytest.raises(ThemeError):
-        Theme(textcolor="red")
-    with pytest.raises(ThemeError):
-        Theme(bodyalign="justify")
+def testrejected() -> None:
+    with pytest.raises(Error):
+        Theme(body="huge")
+    with pytest.raises(Error):
+        Theme(ink="red")
+    with pytest.raises(Error):
+        Theme(text="justify")
 
 
-def testfromdictignoresunknownandbools() -> None:
-    theme = Theme.fromdict({"bodysize": "fs15", "headingnumber": "true", "뭔가": 1})
-    assert theme.bodysize == "fs15"
-    assert theme.headingnumber is True
+def testinformation() -> None:
+    theme = Theme.read({"body": "fs15", "number": "true", "뭔가": 1})
+    assert theme.body == "fs15"
+    assert theme.number is True
 
 
-def testsaveandload(tmp_path) -> None:
-    theme = Theme.default().withvalues(bodysize="fs15", textcolor="#222222")
+def testload(tmp_path) -> None:
+    theme = Theme.default().patch(body="fs15", ink="#222222")
     yamlpath = theme.save(tmp_path / "theme.yaml")
     loaded = Theme.load(yamlpath)
-    assert loaded.bodysize == "fs15"
-    assert loaded.textcolor == "#222222"
+    assert loaded.body == "fs15"
+    assert loaded.ink == "#222222"
 
-    jsonpath = theme.save(tmp_path / "theme.json")
-    assert Theme.load(jsonpath).todict() == theme.todict()
-
-
-def testloadbynameandoverrides() -> None:
-    assert Theme.load("classic").fontfamily == "nanumgothic"
-    theme = loadtheme("default", parseoverride(["bodysize=fs19", "textcolor=#111111"]))
-    assert theme.bodysize == "fs19"
-    assert theme.textcolor == "#111111"
+    target = theme.save(tmp_path / "theme.json")
+    assert Theme.load(target).dump() == theme.dump()
 
 
-def testunknownthemename() -> None:
-    with pytest.raises(ThemeError):
+def testcontact() -> None:
+    assert Theme.load("classic").font == "nanumgothic"
+    theme = load("default", parse(["body=fs19", "ink=#111111"]))
+    assert theme.body == "fs19"
+    assert theme.ink == "#111111"
+
+
+def testname() -> None:
+    with pytest.raises(Error):
         Theme.load("nosuchtheme")
 
 
-def testnotemarksusethemehighlight() -> None:
+def testhighlight() -> None:
     theme = Theme.default()
-    marks = dict(theme.notemarks)
-    assert marks["=="]["backgroundColor"] == theme.highlightbg
-    assert marks["=="]["color"] == theme.highlightcolor
-    assert marks["**"]["color"] == theme.strongcolor
+    marks = dict(theme.marks)
+    assert marks["=="]["backgroundColor"] == theme.tint
+    assert marks["=="]["color"] == theme.mark
+    assert marks["**"]["color"] == theme.strong
 
 
-def testpinneddefaults() -> None:
+def testbusiness() -> None:
     theme = Theme.default()
     assert theme.pinned("quote", None) == "defaultcenter"
     assert theme.pinned("line", None) == "line5"
@@ -93,7 +93,7 @@ def testpinneddefaults() -> None:
     assert theme.pinned("text", None) is None
 
 
-def testapplycolorsandfonts() -> None:
+def testfont() -> None:
     theme = Theme.default()
     document = {
         "components": [
@@ -116,13 +116,13 @@ def testapplycolorsandfonts() -> None:
         ]
     }
     applied = theme.apply(document)
-    titlenode = applied["components"][0]["title"][0]["nodes"][0]
-    assert titlenode["style"]["color"] == theme.textcolor
-    assert titlenode["style"]["fontFamily"] == "nanumsquare"
+    heading = applied["components"][0]["title"][0]["nodes"][0]
+    assert heading["style"]["color"] == theme.ink
+    assert heading["style"]["fontFamily"] == "nanumsquare"
 
     body, head = applied["components"][1]["value"]
     assert body["nodes"][0]["style"]["fontSizeCode"] == "fs15"
-    assert body["nodes"][0]["style"]["color"] == theme.textcolor
+    assert body["nodes"][0]["style"]["color"] == theme.ink
     assert head["nodes"][0]["style"]["fontSizeCode"] == "fs19"
     assert head["nodes"][0]["style"]["bold"] is True
 
@@ -130,7 +130,7 @@ def testapplycolorsandfonts() -> None:
     assert document["components"][0]["title"][0]["nodes"][0].get("style") is None
 
 
-def testapplytablepalette() -> None:
+def testonline() -> None:
     theme = Theme.default()
     table = {
         "@ctype": "table",
@@ -140,14 +140,14 @@ def testapplytablepalette() -> None:
         ],
     }
     applied = theme.apply({"components": [table]})
-    headcell = applied["components"][0]["rows"][0]["cells"][0]
-    bodycell = applied["components"][0]["rows"][1]["cells"][0]
-    assert headcell["backgroundColor"] == theme.tableheaderbg
-    assert headcell["value"][0]["nodes"][0]["style"]["color"] == theme.tableheadercolor
-    assert bodycell["value"][0]["nodes"][0]["style"]["color"] == theme.tablecellcolor
+    top = applied["components"][0]["rows"][0]["cells"][0]
+    bottom = applied["components"][0]["rows"][1]["cells"][0]
+    assert top["backgroundColor"] == theme.bar
+    assert top["value"][0]["nodes"][0]["style"]["color"] == theme.header
+    assert bottom["value"][0]["nodes"][0]["style"]["color"] == theme.cell
 
 
-def testapplykeepsexplicitcolors() -> None:
+def testcolor() -> None:
     theme = Theme.default()
     document = {
         "components": [
