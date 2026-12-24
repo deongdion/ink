@@ -1,13 +1,16 @@
 from __future__ import annotations
 
 import json
+import re
+import shutil
 import subprocess
 import sys
 
 import pytest
 
-from components import jsbridge
-from components.blocks import text_block
+from components.content.blocks import text_block
+from components.editor import build as bridge_build
+from components.editor import jsbridge
 
 
 def node_binary() -> str | None:
@@ -16,7 +19,8 @@ def node_binary() -> str | None:
 
         return compute_driver_executable()[0]
     except Exception:  # noqa: BLE001
-        return None
+        pass
+    return shutil.which("node")
 
 
 def test_bridge_source_has_no_extension_api() -> None:
@@ -44,6 +48,11 @@ def test_bridge_source_has_all_functions() -> None:
         assert name in source
 
 
+def test_bridge_is_built_from_src() -> None:
+    """bridge.js 는 src/*.js 의 산출물이다 — 손으로 고치고 끝내면 어긋난다."""
+    assert jsbridge.bridge_source() == bridge_build.build_source()
+
+
 def test_bridge_uses_se_uuid_ids() -> None:
     """순차 번호(p-d10cp11) 대신 SE-<uuid4> 만 만든다."""
     source = jsbridge.bridge_source()
@@ -64,6 +73,14 @@ def test_stage_is_staged_not_instant() -> None:
     assert "stats.chunks" in stage
 
 
+def test_selectors_are_centralised() -> None:
+    source = jsbridge.bridge_source()
+    assert "var SELECTORS = {" in source
+    assert "var TEXT = {" in source
+    assert "var TIMEOUT = {" in source
+    assert "var STAGE_DEFAULTS = {" in source
+
+
 def test_replace_script_passes_stage_options() -> None:
     script = jsbridge.replace_script([{"@ctype": "text"}], "제목", "nanumgothic",
                                      {"chunks": 4, "dwellMs": 3000})
@@ -75,7 +92,8 @@ def test_probe_returns_ready_without_mainframe() -> None:
     """postwrite 로 바로 열면 mainFrame 없이 최상위 SmartEditor 가 뜬다."""
     source = jsbridge.bridge_source()
     probe = source[source.index("function probe()") : source.index("function dismiss()")]
-    assert "iframe[name=\"mainFrame\"]" in probe
+    assert "SELECTORS.mainFrame" in probe
+    assert "iframe[name=\"mainFrame\"]" in source
     assert "window.SmartEditor" in probe
     assert "framed: false" in probe
     assert "page-" in probe
@@ -167,8 +185,6 @@ def test_image_items_from_document(tmp_path) -> None:
 
 def test_bridge_version_matches_python() -> None:
     """bridge.js 의 VERSION 과 jsbridge.VERSION 이 다르면 발행이 통째로 막힌다(2026-12-10 겪음)."""
-    import re
-
     source = jsbridge.bridge_source()
     found = re.search(r"var VERSION = '([^']+)'", source)
     assert found, "bridge.js 에 VERSION 선언이 없다"
@@ -178,19 +194,23 @@ def test_bridge_version_matches_python() -> None:
 def dialog_part() -> str:
     """발행 팝업을 모는 부분 — 태그 단계는 여기에만 있다."""
     source = jsbridge.bridge_source()
-    return source[source.index("function editorDialogStep") : source.index("window.__NB = {")]
+    return source[source.index("// 발행 대화상자 — 단계 이름") : source.index("window.__NB = {")]
+
+
+def all_source() -> str:
+    return jsbridge.bridge_source()
 
 
 def test_tag_input_lookup_does_not_depend_on_one_selector() -> None:
     """2026-12-10 'tagsMissed: 10' — 셀렉터 하나가 빗나가면 태그가 조용히 전부 빠졌다."""
-    dialog = dialog_part()
-    assert "TAG_SELECTORS" in dialog
+    source = all_source()
+    assert "var SELECTORS = {" in source
     for selector in ("input[placeholder*='태그 입력']", "input#tag-input",
                      "[class*='tag_area'] input[type='text']"):
-        assert selector in dialog
+        assert selector in source
     # 숨은 보조 입력(fake-input)은 건드리지 않는다
-    assert "aria-hidden" in dialog
-    assert "readOnly" in dialog
+    assert "aria-hidden" in dialog_part()
+    assert "readOnly" in dialog_part()
 
 
 def test_tag_success_requires_a_chip() -> None:
@@ -203,14 +223,16 @@ def test_tag_success_requires_a_chip() -> None:
 def test_tag_step_waits_for_input_resets_stale_chips_and_retries() -> None:
     dialog = dialog_part()
     for step in ("'tagReady?'", "'tagCount?'", "'tagReset'", "'tagRetry'", "'tagClear'"):
-        assert "case %s" % step.replace("'", "") or step in dialog
+        assert step in dialog
+    for handler in ("stepTagReady", "stepTagCount", "stepTagReset", "stepTagRetry", "stepTagClear"):
+        assert f"function {handler}(" in dialog
     run = dialog[dialog.index("async function runDialog") :]
     for needle in ("tagReady?", "tagCount?", "tagReset", "tagRetry", "tagDetail"):
         assert needle in run
     # Enter 를 한 번만 누르고 포기하지 않는다
-    assert "retries < 3" in run
+    assert "retries < TIMEOUT.tagRetries" in run
     # 칩 비교는 공백을 걷어낸다(편집기가 '가을 여행'을 '가을여행'으로 넣는다)
-    assert "var chipKey = function" in dialog and "return loose(label)" in dialog
+    assert "function chipKey(el)" in dialog and "return dLoose(label)" in dialog
 
 
 def test_tag_detail_is_reported_with_the_dialog_result() -> None:
@@ -222,7 +244,7 @@ def test_tag_detail_is_reported_with_the_dialog_result() -> None:
 def test_tag_step_reports_leftover_chips_outside_the_plan() -> None:
     """계획에 없는 칩(초안에서 따라온 태그)이 남으면 결과에 이름이 있어야 한다."""
     dialog = dialog_part()
-    assert "case 'tagList'" in dialog
+    assert "'tagList': stepTagList" in dialog
     assert "extra:" in dialog
     run = dialog[dialog.index("async function runDialog") :]
     assert "tagDetail.extra" in run
@@ -233,8 +255,9 @@ def test_tag_step_reports_leftover_chips_outside_the_plan() -> None:
 
 def test_tag_step_leaves_the_plan_in_place_and_only_clears_what_differs() -> None:
     """계획한 태그가 이미 다 달려 있으면 지우지 않는다 — 괜한 삭제로 태그를 잃지 않게."""
-    run = dialog_part()
-    run = run[run.index("async function runDialog") :]
+    dialog = dialog_part()
+    run = dialog[dialog.index("async function runDialog") :]
+    run = run[: run.index("if (plan.date)")]
     assert "pre.missing" in run and "pre.extra" in run
     assert "지울 필요 없이 그대로 둔다" in run
     # 계획에 없는 칩이 있을 때만 지운다
@@ -243,8 +266,17 @@ def test_tag_step_leaves_the_plan_in_place_and_only_clears_what_differs() -> Non
 
 def test_tag_step_waits_and_can_open_a_collapsed_tag_area() -> None:
     """태그 칸이 아예 없을 때: 기다리고, 발행 팝업 안의 '태그' 제목만 눌러 펴 본다."""
-    dialog = dialog_part()
-    assert "case 'tagOpen'" in dialog
-    assert "layer_publish" in dialog  # 편집기 본문은 누르지 않는다
-    run = dialog[dialog.index("async function runDialog") :]
+    source = all_source()
+    assert "'tagOpen': stepTagOpen" in source
+    assert "layer_publish" in source  # 편집기 본문은 누르지 않는다
+    run = dialog_part()[dialog_part().index("async function runDialog") :]
     assert "tagOpen" in run
+
+
+def test_dialog_steps_are_a_state_machine() -> None:
+    source = all_source()
+    assert "var DIALOG_STEPS = {" in source
+    for step in ("'open': stepOpen", "'dialog?': stepDialogOpen", "'pick': stepPick", "'confirm': stepConfirm",
+                 "'visibility': stepVisibility", "'calendar': stepCalendar", "'month': stepMonth", "'day': stepDay",
+                 "'time': stepTime", "'reserve': stepReserve"):
+        assert step in source

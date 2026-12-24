@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from components import blocks
-from components.fill import (
+from components.content import blocks
+from components.content.fill import (
     apply_content,
     document_from_template,
     fill,
@@ -9,7 +9,7 @@ from components.fill import (
     place_inline_links,
     with_represent_image,
 )
-from components.theme import Theme
+from components.content.theme import Theme
 
 
 def texts_of(component: dict) -> str:
@@ -248,7 +248,7 @@ def test_unfilled_report() -> None:
 
 
 def test_custom_preset_group_is_rebuilt_with_content() -> None:
-    from components.registry import default_registry
+    from components.content.registry import default_registry
 
     result = fill(
         ["text", "cta", "hashtags"],

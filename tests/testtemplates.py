@@ -4,8 +4,8 @@ import json
 
 import pytest
 
-from components.templates import BlockSpec, Template, builtin_templates, list_templates, templates_dir
-from components.theme import Theme
+from components.content.templates import BlockSpec, Template, builtin_templates, list_templates, templates_dir
+from components.content.theme import Theme
 
 
 def test_builtins_are_valid() -> None:

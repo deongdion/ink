@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from components import blocks
-from components.preview import preview_html, render_body, summary
-from components.theme import Theme
+from components.content import blocks
+from components.render.preview import preview_html, render_body, summary
+from components.content.theme import Theme
 
 
 def document() -> dict:

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from components import tables
+from components.content import tables
 
 
 def test_normalize_rectangular() -> None:

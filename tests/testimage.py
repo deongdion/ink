@@ -1,14 +1,59 @@
-"""사진 후처리 — 지문·규격·메타가 실제로 달라지는지."""
+"""사진 후처리 — 지문·규격·메타가 실제로 달라지는지.
+
+검증 도구(EXIF 읽기·픽셀 차이·해시)는 분석 기능으로 뺐으므로 테스트 안에 작은 헬퍼로 둔다.
+"""
 
 from __future__ import annotations
 
 import random
+import statistics
 from pathlib import Path
 
 import pytest
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops, ImageDraw
 
-from components import image_sanitize as images
+from components.images import sanitize as images
+
+
+def read_exif(path: Path) -> dict:
+    with Image.open(path) as image:
+        exif = image.getexif()
+        sub = exif.get_ifd(0x8769)
+
+        def text(value):
+            return value.decode(errors="replace").strip("\x00").strip() if isinstance(value, bytes) else value
+
+        return {
+            "Make": text(exif.get(0x010F)),
+            "Model": text(exif.get(0x0110)),
+            "DateTimeOriginal": text(sub.get(0x9003)),
+            "gps": bool(exif.get(0x8825)),
+        }
+
+
+def pixel_distance(a: Path, b: Path) -> dict[str, float]:
+    with Image.open(a) as ia, Image.open(b) as ib:
+        left = ia.convert("RGB").resize((128, 128), Image.BILINEAR)
+        right = ib.convert("RGB").resize((128, 128), Image.BILINEAR)
+    diff = ImageChops.difference(left, right).convert("L")
+    values = list(diff.tobytes())
+    return {
+        "mean_abs": sum(values) / len(values),
+        "changed_ratio": sum(1 for v in values if v > 2) / len(values),
+    }
+
+
+def signature(path: Path) -> dict:
+    with Image.open(path) as image:
+        gray = image.convert("L").resize((32, 32), Image.BILINEAR)
+    values = list(gray.tobytes())
+    threshold = statistics.mean(values)
+    bits = "".join("1" if value > threshold else "0" for value in values)
+    return {"luma_mean": statistics.mean(values), "ahash": bits}
+
+
+def hamming(a: str, b: str) -> int:
+    return sum(1 for x, y in zip(a, b) if x != y) + abs(len(a) - len(b))
 
 
 @pytest.fixture()
@@ -47,10 +92,10 @@ def test_natural_filename_patterns() -> None:
 
 def test_sanitize_changes_pixels_and_adds_camera_exif(sources: list[Path], tmp_path: Path) -> None:
     result = images.sanitize_file(sources[0], tmp_path / "out", kind="body", seed=3)
-    distance = images.pixel_distance(sources[0], result.path)
+    distance = pixel_distance(sources[0], Path(result.path))
     assert distance["changed_ratio"] > 0.5, distance
     assert distance["mean_abs"] > 1.0, distance
-    exif = images.read_exif(result.path)
+    exif = read_exif(Path(result.path))
     assert exif["Make"] and exif["Model"]
     assert exif["DateTimeOriginal"]
     assert exif["gps"] is False
@@ -77,20 +122,20 @@ def test_three_runs_differ_in_name_size_and_metadata(sources: list[Path], tmp_pa
     sizes = {(image.width, image.height) for run in runs for image in run[1:]}
     assert len(sizes) == 6, sizes
     # 같은 원본이라도 회전·크롭·노이즈·재인코딩이 달라 픽셀이 달라진다
-    luma = [images.strippable_signature(image.path)["luma_mean"] for run in runs for image in run]
+    luma = [signature(Path(image.path))["luma_mean"] for run in runs for image in run]
     assert len({round(value, 2) for value in luma}) == len(luma), luma
-    hashes = [images.strippable_signature(image.path)["ahash"] for run in runs for image in run]
-    distances = [images.hamming(hashes[0], other) for other in hashes[1:]]
+    hashes = [signature(Path(image.path))["ahash"] for run in runs for image in run]
+    distances = [hamming(hashes[0], other) for other in hashes[1:]]
     assert max(distances) >= 2, distances
 
 
 def test_post_keeps_one_device_and_one_session(sources: list[Path], tmp_path: Path) -> None:
     results = images.sanitize_post(sources, tmp_path / "session", thumb_index=0, seed=9)
     assert len(results) == 3
-    makes = {images.read_exif(item.path)["Make"] for item in results}
-    models = {images.read_exif(item.path)["Model"] for item in results}
+    makes = {read_exif(Path(item.path))["Make"] for item in results}
+    models = {read_exif(Path(item.path))["Model"] for item in results}
     assert len(makes) == 1 and len(models) == 1
-    dates = sorted(images.read_exif(item.path)["DateTimeOriginal"] for item in results)
+    dates = sorted(read_exif(Path(item.path))["DateTimeOriginal"] for item in results)
     assert dates[0] <= dates[-1]
     assert len({item.taken_at[:10] for item in results}) == 1
 
@@ -108,7 +153,7 @@ def test_exif_fallback_without_piexif(sources: list[Path], tmp_path: Path, monke
     """piexif 가 없는 환경에서도 EXIF 를 직접 써서 붙인다."""
     monkeypatch.setattr(images, "piexif", None)
     result = images.sanitize_file(sources[0], tmp_path / "fallback", kind="body", seed=8)
-    exif = images.read_exif(result.path)
+    exif = read_exif(Path(result.path))
     assert exif["Make"] and exif["Model"]
     assert exif["DateTimeOriginal"]
     assert exif["gps"] is False

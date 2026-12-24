@@ -22,6 +22,24 @@ def test_version(capsys) -> None:
     assert caught.value.code == 0
 
 
+def test_help(capsys) -> None:
+    with pytest.raises(SystemExit) as caught:
+        cli.main(["--help"])
+    assert caught.value.code == 0
+    text = capsys.readouterr().out
+    for command in ("blocks", "template", "fill", "preview", "payload", "bridge-js", "theme", "session", "publish", "post", "categories", "pc", "sanitize", "example"):
+        assert command in text
+    for removed in ("stats", "adpost", "analyze", "audit", "keyword", "neighbors", "mcp"):
+        assert f" {removed} " not in text
+
+
+def test_unknown_command_is_json_usage_error(capsys) -> None:
+    code, data = run(capsys, "nosuch")
+    assert code == 2
+    assert data["ok"] is False
+    assert data["code"] == "USAGE_ERROR"
+
+
 def test_blocks(capsys) -> None:
     code, data = run(capsys, "blocks")
     assert code == 0 and data["ok"] is True
@@ -43,6 +61,12 @@ def test_templates(capsys) -> None:
 def test_template_validate(capsys) -> None:
     code, data = run(capsys, "template", "validate", "review", "simple")
     assert data["ok"] is True
+
+
+def test_template_invalid_is_coded_error(capsys) -> None:
+    code, data = run(capsys, "template", "show", "no-such-template")
+    assert code == 2
+    assert data["ok"] is False and data["code"] == "TEMPLATE_INVALID"
 
 
 def test_template_build(capsys, tmp_path) -> None:
@@ -98,6 +122,7 @@ def test_fill_strict_exit_code(capsys, tmp_path) -> None:
     code, data = run(capsys, "fill", "--template", "simple", "--content", str(content_path), "--strict")
     assert code == 2
     assert data["ok"] is False
+    assert data["code"] == "CONTENT_INVALID"
 
 
 def test_theme_commands(capsys, tmp_path) -> None:
@@ -149,96 +174,79 @@ def test_categories_command_reports_error(capsys, monkeypatch) -> None:
     monkeypatch.setattr(categories_mod, "fetch_categories", fake)
     code, data = run(capsys, "categories", "--blog-id", "nobody")
     assert code == 1 and data["ok"] is False
+    assert data["code"] == "CATEGORY_NOT_FOUND"
     assert data["status"] == 404
 
 
-def test_search_command(capsys, monkeypatch) -> None:
-    from components import research
-
-    def fake(keyword: str, **kwargs: object) -> dict:
-        assert keyword == "여행"
-        return {
-            "source": "section.blog.naver.com",
-            "keyword": keyword,
-            "page": 1,
-            "count": 1,
-            "total": 1,
-            "fallback": False,
-            "items": [{"title": "제목", "url": "https://blog.naver.com/a/1", "blogId": "a", "logNo": "1"}],
-        }
-
-    monkeypatch.setattr(research, "search_blogs", fake)
-    code, data = run(capsys, "search", "여행", "--count", "1")
-    assert code == 0 and data["ok"] is True
-    assert data["items"][0]["title"] == "제목"
-
-
-def test_analyze_command_keyword(capsys, monkeypatch) -> None:
-    from components import research
-
-    def fake(keyword: str, **kwargs: object) -> dict:
-        return {
-            "ok": True,
-            "keyword": keyword,
-            "source": "section.blog.naver.com",
-            "summary": {"count": 1, "avgChars": 100, "commonPattern": {"slots": ["text"], "ratio": 1.0}},
-            "posts": [{"ok": True, "title": "글"}],
-        }
-
-    monkeypatch.setattr(research, "analyze_search", fake)
-    code, data = run(capsys, "analyze", "--keyword", "여행", "--limit", "1")
-    assert code == 0 and data["ok"] is True
-    assert data["summary"]["count"] == 1
-    assert "평균" in data["text"]
-
-
-def test_analyze_command_needs_target(capsys) -> None:
-    code, data = run(capsys, "analyze")
-    assert code == 2 and data["ok"] is False
-
-
-def test_analyze_command_failed_post_exit_code(capsys, monkeypatch) -> None:
-    from components import research
-
-    def fake(targets, **kwargs: object) -> dict:
-        return {"ok": True, "count": 1, "analyzed": 0, "posts": [{"ok": False, "url": targets[0], "error": "없는 글"}]}
-
-    monkeypatch.setattr(research, "analyze_posts", fake)
-    code, data = run(capsys, "analyze", "https://blog.naver.com/a/1")
-    assert code == 1 and data["ok"] is False
-    assert data["error"] == "없는 글"
-
-
-def test_session_import_and_info(capsys, tmp_path) -> None:
+def test_session_import_and_status(capsys, tmp_path) -> None:
     state = tmp_path / "state.json"
-    code, data = run(capsys, "session", "import", "--cookie", "NID_AUT=a; NID_SES=b", "--out", str(state))
+    code, data = run(capsys, "session", "import", "--cookie", "NID_AUT=secret1; NID_SES=secret2", "--out", str(state))
     assert data["ok"] is True
-    assert data["session"]["has_login"] is True
-    code, data = run(capsys, "session", "info", "--storage-state", str(state))
-    assert data["found"] is True
+    assert data["session"]["hasLogin"] is True
+    assert "NID_AUT" in data["session"]["names"]
+    assert "secret1" not in json.dumps(data["session"])
+    assert "secret2" not in json.dumps(data["session"])
+    code, data = run(capsys, "session", "status", "--storage-state", str(state))
+    assert data["found"] is True and data["hasLogin"] is True
+    assert data["expiresAt"] is None
 
 
-def test_stats_without_session(capsys, monkeypatch) -> None:
-    for name in ("NAVER_COOKIE", "NAVER_NID_AUT", "NAVER_NID_SES", "NB_STORAGE_STATE"):
-        monkeypatch.delenv(name, raising=False)
+def test_session_status_missing_is_ok_but_not_logged_in(capsys, tmp_path, monkeypatch) -> None:
+    monkeypatch.delenv("NB_STORAGE_STATE", raising=False)
+    code, data = run(capsys, "session", "status", "--storage-state", str(tmp_path / "none.json"))
+    assert code == 0
+    assert data["ok"] is True and data["found"] is False and data["hasLogin"] is False
+
+
+def test_session_status_check_missing_is_coded_error(capsys, tmp_path) -> None:
+    code, data = run(capsys, "session", "status", "--storage-state", str(tmp_path / "none.json"), "--check")
+    assert code == 1
+    assert data["ok"] is False and data["code"] == "SESSION_MISSING"
+
+
+def test_session_status_check_uses_http_check(capsys, tmp_path, monkeypatch) -> None:
+    state = tmp_path / "state.json"
+    run(capsys, "session", "import", "--cookie", "NID_AUT=a; NID_SES=b", "--out", str(state))
     from components import session
 
-    monkeypatch.setattr(session, "DEFAULT_STATE", "/nonexistent/state.json")
-    code, data = run(capsys, "stats", "--storage-state", "/nonexistent/state.json")
-    assert code == 1
-    assert data["ok"] is False
-    assert "세션" in data["error"]
+    monkeypatch.setattr(
+        session,
+        "check_session",
+        lambda **kw: {"logged_in": True, "blog_id": "myblog", "nick_name": "나", "http_status": 200},
+    )
+    code, data = run(capsys, "session", "status", "--storage-state", str(state), "--check")
+    assert code == 0 and data["ok"] is True
+    assert data["checked"] == {"loggedIn": True, "blogId": "myblog", "nickName": "나"}
+
+    monkeypatch.setattr(
+        session,
+        "check_session",
+        lambda **kw: {"logged_in": False, "blog_id": None, "nick_name": None, "http_status": 200, "reason": "만료"},
+    )
+    code, data = run(capsys, "session", "status", "--storage-state", str(state), "--check")
+    assert code == 1 and data["ok"] is False and data["code"] == "SESSION_EXPIRED"
 
 
-def test_adpost_without_session(capsys, monkeypatch) -> None:
-    for name in ("NAVER_COOKIE", "NAVER_NID_AUT", "NAVER_NID_SES", "NB_STORAGE_STATE"):
-        monkeypatch.delenv(name, raising=False)
-    from components import session
+def test_session_pair_writes_token_without_echo(capsys, tmp_path, monkeypatch) -> None:
+    token_file = tmp_path / "receiver-token"
+    monkeypatch.setenv("NB_RECEIVER_TOKEN_FILE", str(token_file))
+    code, data = run(capsys, "session", "pair")
+    assert code == 0 and data["ok"] is True
+    assert data["tokenFile"] == str(token_file)
+    raw = token_file.read_text(encoding="utf-8").strip()
+    assert len(raw) >= 32
+    assert raw not in json.dumps(data)
+    code, data = run(capsys, "session", "pair", "--rotate")
+    assert data["rotated"] is True
+    assert token_file.read_text(encoding="utf-8").strip() != raw
 
-    monkeypatch.setattr(session, "DEFAULT_STATE", "/nonexistent/state.json")
-    code, data = run(capsys, "adpost", "--storage-state", "/nonexistent/state.json")
-    assert code == 1
-    assert data["ok"] is False
+
+def test_session_clear(capsys, tmp_path) -> None:
+    state = tmp_path / "state.json"
+    run(capsys, "session", "import", "--cookie", "NID_AUT=a; NID_SES=b", "--out", str(state))
+    code, data = run(capsys, "session", "clear", "--storage-state", str(state))
+    assert data["removed"] is True
+    assert not state.exists()
 
 
 def _dry_run_document(tmp_path) -> Path:
@@ -260,19 +268,19 @@ def test_publish_reads_blog_id_from_env(capsys, tmp_path, monkeypatch) -> None:
     assert data["blogId"] == "myblog"
 
 
-def test_publish_without_blog_id_explains_env(capsys, tmp_path, monkeypatch) -> None:
+def test_publish_without_blog_id_is_coded_error(capsys, tmp_path, monkeypatch) -> None:
     monkeypatch.delenv("NB_BLOG_ID", raising=False)
     code, data = run(capsys, "publish", "--document", str(_dry_run_document(tmp_path)), "--dry-run")
-    assert code == 1
+    assert code == 2
     assert data["ok"] is False
+    assert data["code"] == "BLOG_ID_MISSING"
     assert "NB_BLOG_ID" in data["error"]
 
 
-def test_categories_without_blog_id_explains_env(capsys, monkeypatch) -> None:
+def test_categories_without_blog_id_is_coded_error(capsys, monkeypatch) -> None:
     monkeypatch.delenv("NB_BLOG_ID", raising=False)
     code, data = run(capsys, "categories")
-    assert code == 1
-    assert data["ok"] is False
+    assert code == 2 and data["ok"] is False and data["code"] == "BLOG_ID_MISSING"
 
 
 def test_publish_dry_run(capsys, tmp_path) -> None:
@@ -300,3 +308,71 @@ def test_publish_dry_run(capsys, tmp_path) -> None:
     assert data["ok"] is True
     assert data["dryRun"] is True
     assert data["dialog"]["date"] == "2099. 01. 02"
+
+
+def test_publish_invalid_schedule_is_coded(capsys, tmp_path) -> None:
+    code, data = run(
+        capsys,
+        "publish",
+        "--document",
+        str(_dry_run_document(tmp_path)),
+        "--blog-id",
+        "myblog",
+        "--mode",
+        "schedule",
+        "--at",
+        "2020-01-01 09:00",
+        "--dry-run",
+    )
+    assert code == 2 and data["ok"] is False and data["code"] == "SCHEDULE_INVALID"
+
+
+def test_publish_invalid_visibility_is_coded(capsys, tmp_path) -> None:
+    code, data = run(
+        capsys,
+        "publish",
+        "--document",
+        str(_dry_run_document(tmp_path)),
+        "--blog-id",
+        "myblog",
+        "--visibility",
+        "everyone",
+        "--dry-run",
+    )
+    assert code == 2 and data["ok"] is False and data["code"] == "VISIBILITY_NOT_FOUND"
+
+
+def test_post_dry_run(capsys, tmp_path) -> None:
+    content = {
+        "title": "제목",
+        "texts": ["첫 칸", "둘째 칸"],
+        "hashtags": ["태그"],
+        "images": [[{"url": "https://example.com/a.png", "width": 1200, "height": 800}]],
+    }
+    content_path = tmp_path / "content.json"
+    content_path.write_text(json.dumps(content, ensure_ascii=False), encoding="utf-8")
+    doc_path = tmp_path / "doc.json"
+    code, data = run(
+        capsys,
+        "post",
+        "--template",
+        "simple",
+        "--content",
+        str(content_path),
+        "--out",
+        str(doc_path),
+        "--mode",
+        "draft",
+        "--category",
+        "여행",
+        "--tags",
+        "가,나",
+        "--dry-run",
+    )
+    assert code == 0 and data["ok"] is True
+    assert data["dryRun"] is True and data["mode"] == "draft"
+    assert data["dialog"]["category"] == "여행"
+    assert data["dialog"]["tags"] == ["가", "나"]
+    assert data["components"] >= 3
+    assert doc_path.exists()
+    assert data["document"] is None

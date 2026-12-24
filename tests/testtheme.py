@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import pytest
 
-from components import blocks
-from components.theme import PRESETS, Theme, ThemeError, load_theme, parse_override
+from components.content import blocks
+from components.content.theme import PRESETS, Theme, ThemeError, load_theme, parse_override
 
 
 def test_default_is_a_neutral_editor_style() -> None:
