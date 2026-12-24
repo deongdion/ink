@@ -18,6 +18,11 @@ name = "ink"
 main = "index.js"
 compatibility_date = "2026-12-01"
 
+# 커스텀 도메인 — ink.bloub.app (wrangler deploy 시 DNS 레코드·인증서 자동 연결)
+routes = [
+  { pattern = "ink.bloub.app", custom_domain = true },
+]
+
 # 정적 파일 — public/ink.zip 을 GET /download 가 내려준다.
 [assets]
 directory = "./public"
@@ -26,11 +31,5 @@ binding = "ASSETS"
 [[d1_databases]]
 binding = "DB"
 database_name = "ink"
-database_id = "REPLACE_WITH_D1_DATABASE_ID"
+database_id = "107cf1ed-a94c-44b1-b019-02e130a28f1d"
 
-# 커스텀 도메인 ink.bloub.app 은 Cloudflare 대시보드 →
-# Workers & Pages → ink → Settings → Domains & Routes → Add → Custom domain 에서 붙인다.
-# (또는 아래 routes 주석을 풀고 지운다)
-# routes = [
-#   { pattern = "ink.bloub.app", custom_domain = true }
-# ]
