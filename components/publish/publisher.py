@@ -165,8 +165,8 @@ class Publisher:
             state = session.readstate(self.state, self.cookies)
         if not state:
             raise Missing(
-                "네이버 로그인 세션이 없습니다 — 브라우저 확장으로 세션을 전달하거나 "
-                "`components.session.save()` 로 state.json 을 만들어 주세요",
+                "네이버 로그인 세션이 없습니다 — session.save(session.fetch(token=토큰)) 로 "
+                "받아 저장하세요. 토큰은 확장의 6자리 코드를 session.claim(code) 에 넣어 받습니다(README 2장)",
                 code="missing",
             )
         self.play = sync_playwright().start()

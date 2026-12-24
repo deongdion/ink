@@ -1,18 +1,18 @@
-// 고급 설정 — 기기 토큰 직접 입력·연결 지우기만 다룬다. 주소는 https://ink.bloub.app 고정이다. 쿠키 값은 다루지 않는다.
+// 설정 — 토큰 직접 입력과 연결 해제만 다룬다. 주소는 https://ink.bloub.app 고정이다. 쿠키 값은 다루지 않는다.
 (function () {
   "use strict";
   const $ = (id) => document.getElementById(id);
 
-  // 한마디가 있을 때만 카드 끝에 보인다.
+  // 한마디가 있을 때만 맨 아래에 보인다.
   function mark(text, bad) {
-    $("status").textContent = text;
-    $("status").hidden = !text;
-    $("status").classList.toggle("bad", Boolean(bad));
-    $("status").scrollIntoView({ block: "nearest" });
+    $("mark").textContent = text;
+    $("mark").hidden = !text;
+    $("mark").dataset.bad = String(Boolean(bad));
+    $("mark").scrollIntoView({ block: "nearest" });
   }
 
   function show(connected) {
-    $("clear").hidden = !connected;
+    $("clear").parentElement.hidden = !connected;
     $("token").value = "";
     $("token").placeholder = connected ? "저장됨" : "붙여넣기";
   }
@@ -31,9 +31,9 @@
       mark("토큰이 너무 짧아요. 받은 토큰을 그대로 붙여넣어 주세요.", true);
       return;
     }
-    chrome.storage.local.set({ token: token, user: "", blog: "", nick: "", code: null, fault: null }, () => {
+    chrome.storage.local.set({ token: token, user: "", blog: "", nick: "", code: null, last: null, fault: null }, () => {
       show(true);
-      mark("연결했어요. 처음으로 전달하고 있어요.", false);
+      mark("저장했어요. 처음으로 전달하고 있어요.", false);
       // 결과는 첫 화면이 말해 준다.
       chrome.runtime.sendMessage({ type: "deliver" }, () => {
         void chrome.runtime.lastError;
@@ -43,12 +43,12 @@
     });
   });
 
-  // 되돌릴 수 없으니 두 번 눌러야 지운다.
+  // 되돌릴 수 없으니 두 번 눌러야 해제한다.
   let offered = false;
 
   function offer(on) {
     offered = on;
-    $("clear").textContent = on ? "한 번 더 누르면 지워요" : "연결 지우기";
+    $("clear").textContent = on ? "한 번 더 누르면 해제해요" : "연결 해제";
   }
 
   $("clear").addEventListener("blur", () => offer(false));
@@ -58,9 +58,15 @@
       return;
     }
     offer(false);
-    chrome.storage.local.remove(["token", "user", "blog", "nick", "code", "last", "fault"], () => {
-      show(false);
-      mark("연결을 지웠어요.", false);
+    $("clear").disabled = true;
+    mark("해제하고 있어요.", false);
+    chrome.runtime.sendMessage({ type: "stop" }, (result) => {
+      $("clear").disabled = false;
+      if (chrome.runtime.lastError || !result || !result.ok) {
+        mark((result && result.message) || "연결을 해제하지 못했어요.", true);
+        return;
+      }
+      document.dispatchEvent(new Event("home"));
     });
   });
 

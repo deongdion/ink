@@ -8,7 +8,7 @@
 </head>
 <body class="popup">
   <main id="home">
-    <button id="options" class="round" type="button" aria-label="고급 설정" title="고급 설정">
+    <button id="options" class="round" type="button" hidden aria-label="설정" title="설정">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/></svg>
     </button>
 
@@ -17,12 +17,27 @@
       <h1 id="badge" class="plate" data-settled="false" role="status">확인 중</h1>
     </header>
 
-    <div class="column">
-      <section class="card" aria-label="세션 상태">
+    <!-- 처음 한 번: 로그인 → 연결 → 코드 → 완료. 한 번에 한 가지만 보인다. -->
+    <section id="guide" class="column guide" hidden>
+      <div class="words" aria-live="polite">
+        <h2 id="title"></h2>
+        <p id="text"></p>
+      </div>
+      <div id="codebox" class="codebox" hidden>
+        <strong id="paircode" class="digits">------</strong>
+        <span id="pairleft" class="hint"></span>
+      </div>
+      <button id="next" class="primary" type="button"></button>
+      <button id="later" class="quiet" type="button" hidden>나중에 하기</button>
+      <ol id="steps" class="steps" aria-hidden="true"><li></li><li></li><li></li></ol>
+    </section>
+
+    <section id="status" class="column" hidden>
+      <div class="card">
         <div class="row">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/></svg>
           <span class="label">네이버</span>
-          <span id="login" class="value">—</span>
+          <span id="who" class="value">—</span>
         </div>
         <div id="expiryrow" class="row" hidden>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"/><circle cx="16.5" cy="7.5" r=".5" fill="currentColor"/></svg>
@@ -34,37 +49,11 @@
           <span class="label">마지막 전달</span>
           <span id="delivery" class="value">—</span>
         </div>
-      </section>
-
-      <section class="card" aria-label="에이전트 연결">
-        <div id="unlinked">
-          <p class="note">연결하면 네이버 아이디를 찾아 <b>6자리 코드</b>를 만들어요. 그 코드를 에이전트에게 주면 돼요.</p>
-          <button id="connect" class="row action" type="button">연결</button>
-        </div>
-        <div id="linked" class="stack" hidden>
-          <div class="row">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/></svg>
-            <span class="label">네이버 아이디</span>
-            <span id="who" class="value">—</span>
-          </div>
-          <div class="row">
-            <span class="label">닉네임</span>
-            <span id="whoNick" class="value">—</span>
-          </div>
-          <div class="codebox">
-            <span class="label">에이전트 연결 코드</span>
-            <strong id="paircode" class="digits" aria-live="polite">------</strong>
-            <span id="pairleft" class="hint">—</span>
-          </div>
-          <button id="copy" class="row action" type="button">코드 복사</button>
-          <button id="renew" class="row action" type="button">새 코드 발급</button>
-        </div>
-        <p id="notice" class="note" role="status" hidden></p>
-      </section>
-
-      <button id="deliver" class="primary" type="button" disabled>지금 전달</button>
-      <p class="foot">이 확장은 쿠키 값을 저장하지 않아요</p>
-    </div>
+        <button id="renew" class="row action" type="button">에이전트 연결하기</button>
+      </div>
+      <button id="deliver" class="primary" type="button">지금 전달</button>
+    </section>
+    <p id="notice" class="notice" role="alert" hidden></p>
   </main>
 
   <main id="settings" hidden>
@@ -72,26 +61,29 @@
       <button id="back" class="round" type="button" aria-label="뒤로" title="뒤로">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
       </button>
-      <h1>고급</h1>
+      <h1>설정</h1>
     </header>
 
     <div class="column">
-      <p class="lead">수신기는 <b>https://ink.bloub.app</b> 하나로 고정이에요. 자동 연결이 안 될 때만 아래에 기기 토큰을 직접 넣어요.</p>
+      <p class="lead">네이버 로그인 쿠키만 읽어 암호화한 뒤 ink.bloub.app에 보관해요. 연결한 에이전트만 꺼내 쓸 수 있어요.</p>
       <div class="card">
         <details>
           <summary class="row">
-            <span class="label">기기 토큰 직접 입력<small>받은 토큰이 있을 때만</small></span>
+            <span class="label">토큰 직접 입력<small>관리자에게 확장용 토큰을 받았을 때만</small></span>
             <svg class="next" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
           </summary>
           <label class="row">
-            <span class="label">기기 토큰</span>
+            <span class="label">토큰</span>
             <input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="붙여넣기">
           </label>
           <button id="save" class="row action" type="button">토큰 저장</button>
         </details>
-        <button id="clear" class="row action bad" type="button" hidden>연결 지우기</button>
-        <p id="status" class="note" role="status" hidden></p>
       </div>
+      <div class="card">
+        <button id="clear" class="row action bad" type="button">연결 해제</button>
+        <p class="note">보관된 로그인을 지우고 모든 에이전트의 연결을 끊어요.</p>
+      </div>
+      <p id="mark" class="notice" role="alert" hidden></p>
     </div>
   </main>
   <script src="avatar.js"></script>

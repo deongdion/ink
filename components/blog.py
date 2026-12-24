@@ -9,7 +9,7 @@
     result = blog.post("review", {"title": "제목", "texts": ["본문"]}, mode="draft")
     result = blog.publish(document, mode="publish", category="여행", tags=["여행준비"])
 
-``blogid`` priority: explicit ``Blog(blogid=...)`` > cached blogid tied to the
+``blogid`` priority: explicit ``Blog(id=...)`` > cached blogid tied to the
 current session (sibling ``*.meta.json``) > live ``BlogUserInfo.naver`` check.
 A small cached metadata file keeps ``blogid``/``nickname`` (never cookie values).
 
@@ -182,7 +182,7 @@ class Blog:
     # -- blog id -----------------------------------------------------------
     @property
     def id(self) -> str:
-        """Explicit ``blogid=`` > cached (session-bound) > live session auto-detect."""
+        """Explicit ``id=`` > cached (session-bound) > live session auto-detect."""
         if self.given:
             return self.given
         if self.pc:
@@ -194,7 +194,7 @@ class Blog:
         state = store.load()
         if not state:
             raise Error(
-                "세션 파일이 없습니다 — Blog(blogid=...) 로 주거나 브라우저 확장·components.session.save() 로 세션을 저장해 주세요",
+                "세션 파일이 없습니다 — session.save(session.fetch(token=토큰)) 로 받아 저장하세요. 토큰은 확장의 6자리 코드를 session.claim(code) 에 넣어 받습니다(README 2장)",
                 code=MISSING,
                 details={"path": str(store.path)},
             )
@@ -211,7 +211,7 @@ class Blog:
         id = str(result.get("id") or "").strip()
         if not id:
             raise Fault(
-                "로그인 세션에서 블로그 아이디를 읽지 못했습니다 — Blog(blogid=...) 로 직접 주세요",
+                "로그인 세션에서 블로그 아이디를 읽지 못했습니다 — Blog(id=...) 로 직접 주세요",
                 code=NIL,
                 exitcode=BAD,
             )
@@ -238,7 +238,7 @@ class Blog:
             )
         if not status.get("found"):
             raise Error(
-                "PC에 세션 파일이 없습니다 — 브라우저 확장으로 세션을 전달해 주세요",
+                "PC에 세션 파일이 없습니다 — 그 PC 에서 session.save(session.fetch(token=토큰)) 를 실행하세요(README 2장)",
                 code=MISSING,
             )
         if not status.get("valid"):
@@ -260,7 +260,7 @@ class Blog:
         id = str(checked.get("blog") or "").strip()
         if not id:
             raise Fault(
-                "PC 세션에서 블로그 아이디를 읽지 못했습니다 — Blog(blogid=...) 로 직접 주세요",
+                "PC 세션에서 블로그 아이디를 읽지 못했습니다 — Blog(id=...) 로 직접 주세요",
                 code=NIL,
                 exitcode=BAD,
             )
@@ -268,14 +268,14 @@ class Blog:
 
     # -- read --------------------------------------------------------------
     def me(self) -> dict[str, Any]:
-        """Confirm the login session → ``{loggedin, blogid, nickname, httpstatus, via}``."""
+        """Confirm the login session → ``{signed, id, nick, status, via}``."""
         if self.pc:
             status = self.probe()
             if not status.get("ok"):
                 raise Error(status.get("error") or "PC 세션을 읽지 못했습니다",
                                    code=status.get("code") or MISSING)
             if not status.get("found"):
-                raise Error("PC에 세션 파일이 없습니다 — 브라우저 확장으로 세션을 전달해 주세요", code=MISSING)
+                raise Error("PC에 세션 파일이 없습니다 — 그 PC 에서 session.save(session.fetch(token=토큰)) 를 실행하세요(README 2장)", code=MISSING)
             if not status.get("valid"):
                 raise Error("PC 세션에 살아 있는 로그인 쿠키가 없습니다 — 브라우저에서 다시 로그인해 주세요",
                                    code=EXPIRED)
@@ -297,7 +297,7 @@ class Blog:
         state = store.load()
         if not state:
             raise Error(
-                "세션 파일이 없습니다 — 브라우저 확장·components.session.save() 로 세션을 저장해 주세요",
+                "세션 파일이 없습니다 — session.save(session.fetch(token=토큰)) 로 받아 저장하세요. 토큰은 확장의 6자리 코드를 session.claim(code) 에 넣어 받습니다(README 2장)",
                 code=MISSING,
                 details={"path": str(store.path)},
             )
@@ -450,7 +450,7 @@ class Blog:
         state = store.load()
         if not state:
             raise Error(
-                "세션 파일이 없습니다 — 브라우저 확장·components.session.save() 로 세션을 저장해 주세요",
+                "세션 파일이 없습니다 — session.save(session.fetch(token=토큰)) 로 받아 저장하세요. 토큰은 확장의 6자리 코드를 session.claim(code) 에 넣어 받습니다(README 2장)",
                 code=MISSING,
                 details={"path": str(store.path)},
             )

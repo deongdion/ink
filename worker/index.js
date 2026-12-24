@@ -300,9 +300,10 @@ async function user(env, id, label, moment) {
   ).bind(id, label, moment).run();
 }
 
-// 6자리 코드 한 장 — 끝난 코드와 이 계정의 이전 코드는 치우고 겹치지 않게 다시 뽑는다.
+// 6자리 코드 한 장 — 만료된 코드와 이 계정의 이전 코드는 치우고 겹치지 않게 다시 뽑는다.
+// 남의 쓴 코드는 만료까지 둔다. 그 확장이 /poll 로 "에이전트가 붙었다"를 알아야 한다.
 async function mint(env, who, device, blog, at, moment) {
-  await env.DB.prepare("DELETE FROM codes WHERE expires <= ? OR used IS NOT NULL OR user = ?")
+  await env.DB.prepare("DELETE FROM codes WHERE expires <= ? OR user = ?")
     .bind(stamp(moment), who).run();
   const until = stamp(moment + PAIR);
   for (let i = 0; i < 8; i += 1) {
@@ -347,7 +348,7 @@ async function save(env, who, blog, device, at, cookies, moment) {
 }
 
 // ---------------------------------------------------------------------------
-// 확장 — 연결(/start) · 새 코드(/code) · 강제 동기화 확인(/poll)
+// 확장 — 연결(/start) · 새 코드(/code) · 동기화 요청과 코드 사용 확인(/poll) · 연결 해제(/stop)
 // ---------------------------------------------------------------------------
 
 async function start(request, env) {
@@ -417,7 +418,22 @@ async function poll(request, env) {
     throw new Fault(403, "forbidden", "확장 토큰만 동기화 요청을 볼 수 있습니다");
   }
   const row = await env.DB.prepare("SELECT want FROM users WHERE id = ?").bind(who.user).first();
-  return json({ ok: true, want: Boolean(row && row.want) });
+  const last = await env.DB.prepare("SELECT used FROM codes WHERE user = ?").bind(who.user).first();
+  return json({ ok: true, want: Boolean(row && row.want), claimed: Boolean(last && last.used) });
+}
+
+// 사용자가 연결을 해제했다 — 이 계정의 세션·코드를 지우고 확장·에이전트 토큰을 모두 폐기한다.
+async function stop(request, env) {
+  const who = await allow(request, env);
+  if (who.role !== "extension") {
+    throw new Fault(403, "forbidden", "확장 토큰만 연결을 해제할 수 있습니다");
+  }
+  await env.DB.prepare("DELETE FROM sessions WHERE user = ?").bind(who.user).run();
+  await env.DB.prepare("DELETE FROM codes WHERE user = ?").bind(who.user).run();
+  await env.DB.prepare("UPDATE users SET want = NULL WHERE id = ?").bind(who.user).run();
+  await env.DB.prepare("UPDATE tokens SET revoked = ? WHERE user = ? AND revoked IS NULL")
+    .bind(stamp(), who.user).run();
+  return json({ ok: true });
 }
 
 // ---------------------------------------------------------------------------
@@ -710,6 +726,7 @@ async function route(request, env) {
   if (path === "/start" && method === "POST") return start(request, env);
   if (path === "/code" && method === "POST") return reissue(request, env);
   if (path === "/poll" && method === "GET") return poll(request, env);
+  if (path === "/stop" && method === "POST") return stop(request, env);
   if (path === "/tokens" && method === "POST") return issue(request, env);
   if (path === "/tokens" && method === "GET") return listing(request, env, url.searchParams);
   if (path.startsWith("/tokens/") && method === "DELETE") {

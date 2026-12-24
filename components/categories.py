@@ -181,7 +181,7 @@ def fetch(
     except net.Error as error:
         if error.status in (401, 403):
             raise Error(
-                "이 블로그의 카테고리는 로그인해야 열립니다 — 세션(확장 전달 또는 --storage-state)을 주세요",
+                "이 블로그의 카테고리는 로그인해야 열립니다 — 세션이 필요합니다. Blog().categories() 를 쓰세요",
                 status=error.status,
             ) from error
         if error.status == 404:

@@ -1,8 +1,8 @@
 """PC 로 발행하기 — 코드는 여기서, 브라우저·IP는 집 PC에서.
 
 :mod:`components.pc.rpc` 로 집 PC 에이전트에 붙고, :mod:`components.pc.runner` 를 그 PC 의
-파이썬(playwright 가 깔린 venv)으로 돌린다. 세션은 PC의 세션 파일(확장 → loopback
-수신기가 저장)에서 읽어 크롬에 심는다 — 쿠키 값은 이 프로세스로 넘어오지 않는다.
+파이썬(playwright 가 깔린 venv)으로 돌린다. 세션은 PC의 세션 파일(그 PC 에서
+``session.save(session.fetch(token=...))`` 로 저장)에서 읽어 크롬에 심는다 — 쿠키 값은 이 프로세스로 넘어오지 않는다.
 
     from components.pc import publishonpc, checkpc, sessionstatusonpc
 

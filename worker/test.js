@@ -596,7 +596,7 @@ test("POST /start — 확장 등록: 세션 저장 + 확장 토큰 + 6자리 코
 
   const sessions = db.prepare("SELECT * FROM sessions").all();
   assert.equal(sessions.length, 1);
-  assert.equal(sessions[0].user, "myblog");
+  assert.equal(sessions[0].user, data.user);
   assert.equal(sessions[0].blog, "myblog");
   assert.equal(sessions[0].nick, "지원");
   assert.ok(!JSON.stringify(sessions).includes("secretaut"));
@@ -632,6 +632,35 @@ test("POST /start — 블로그 아이디를 못 찾으면 무작위 내부 id +
   const token = db.prepare("SELECT * FROM tokens").get();
   assert.equal(token.user, answer.data.user);
   assert.equal(token.blog, null);
+});
+
+test("GET /poll — 코드가 쓰이면 claimed, 새 코드를 만들면 다시 false", async () => {
+  const { env } = setup();
+  const begun = await begin(env, {}, "10.0.8.6");
+  const look = async () => (await call(env, "GET", "/poll", { token: begun.data.token })).data.claimed;
+  assert.equal(await look(), false);
+  await call(env, "POST", "/pair/claim", { body: { code: begun.data.code }, headers: { "CF-Connecting-IP": "10.0.8.7" } });
+  // 다른 사람이 코드를 만들어도 내 소식은 지워지지 않는다
+  await begin(env, { blog: "other", cookies: jar().cookies.map((cookie) => ({ ...cookie, value: "else" })) }, "10.0.8.8");
+  assert.equal(await look(), true);
+  await call(env, "POST", "/code", { token: begun.data.token });
+  assert.equal(await look(), false);
+});
+
+test("POST /stop — 세션을 지우고 그 계정의 토큰을 모두 폐기한다, 남의 것은 그대로", async () => {
+  const { env, db } = setup();
+  const begun = await begin(env, {}, "10.0.8.9");
+  const other = await begin(env, { blog: "other", cookies: jar().cookies.map((cookie) => ({ ...cookie, value: "else" })) }, "10.0.8.10");
+  const agent = await call(env, "POST", "/pair/claim", { body: { code: begun.data.code }, headers: { "CF-Connecting-IP": "10.0.8.11" } });
+  assert.equal((await call(env, "POST", "/stop", { token: agent.data.token })).status, 403);
+  assert.equal((await call(env, "POST", "/stop", {})).status, 401);
+
+  assert.equal((await call(env, "POST", "/stop", { token: begun.data.token })).status, 200);
+  for (const token of [begun.data.token, agent.data.token]) {
+    assert.equal((await call(env, "GET", "/session", { token })).status, 401);
+  }
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM sessions WHERE user = ?").get(begun.data.user).n, 0);
+  assert.equal((await call(env, "GET", "/session", { token: other.data.token })).status, 200);
 });
 
 test("POST /start — 쿠키가 없거나 만료·부족하면 400", async () => {
@@ -678,7 +707,7 @@ test("POST /code — 확장 토큰으로 새 6자리 코드, 에이전트 토큰
   assert.match(renewed.data.code, /^\d{6}$/);
   assert.equal(renewed.data.blog, "myblog");
   assert.equal(renewed.data.nick, "지원");
-  assert.equal(renewed.data.user, "myblog");
+  assert.equal(renewed.data.user, first.data.user);
   const span = Date.parse(renewed.data.expires) - Date.parse(renewed.data.created);
   assert.equal(span, 300000);
 
@@ -691,7 +720,7 @@ test("POST /code — 확장 토큰으로 새 6자리 코드, 에이전트 토큰
   assert.equal(claimed.data.role, "agent");
   assert.equal(claimed.data.blog, "myblog");
   assert.equal(claimed.data.nick, "지원");
-  assert.equal(claimed.data.user, "myblog");
+  assert.equal(claimed.data.user, first.data.user);
   assert.equal(claimed.data.device, "agent");
   assert.notEqual(claimed.data.token, ext);
 
@@ -769,7 +798,7 @@ test("GET /tokens — 실제 감지된 blog·nick·role 이 보인다", async ()
   const roles = listed.data.tokens.map((row) => row.role).sort();
   assert.deepEqual(roles, ["agent", "extension"]);
   for (const row of listed.data.tokens) {
-    assert.equal(row.user, "myblog");
+    assert.equal(row.user, begun.data.user);
     assert.equal(row.blog, "myblog");
     assert.equal(row.nick, "지원");
     assert.ok(!("hash" in row));
@@ -780,7 +809,7 @@ test("GET /tokens — 실제 감지된 blog·nick·role 이 보인다", async ()
 test("PUT /session — blog·nick 갱신이 토큰 목록에도 남고 want 를 비운다", async () => {
   const { env, db } = setup();
   const begun = await begin(env, {}, "10.0.3.4");
-  db.prepare("UPDATE users SET want = ? WHERE id = ?").run(new Date().toISOString(), "myblog");
+  db.prepare("UPDATE users SET want = ? WHERE id = ?").run(new Date().toISOString(), begun.data.user);
   const put = await call(env, "PUT", "/session", {
     token: begun.data.token,
     body: { ...jar(), blog: "myblog", nick: "새닉" },
@@ -790,8 +819,8 @@ test("PUT /session — blog·nick 갱신이 토큰 목록에도 남고 want 를 
   const row = db.prepare("SELECT blog, nick FROM tokens WHERE role = 'extension'").get();
   assert.equal(row.blog, "myblog");
   assert.equal(row.nick, "새닉");
-  assert.equal(db.prepare("SELECT want FROM users WHERE id = ?").get("myblog").want, null);
-  const session = db.prepare("SELECT nick FROM sessions WHERE user = ?").get("myblog");
+  assert.equal(db.prepare("SELECT want FROM users WHERE id = ?").get(begun.data.user).want, null);
+  const session = db.prepare("SELECT nick FROM sessions WHERE user = ?").get(begun.data.user);
   assert.equal(session.nick, "새닉");
 });
 
@@ -802,7 +831,7 @@ test("GET /poll — 확장 토큰만 want 를 본다 · 에이전트 토큰 403 
 
   const quiet = await call(env, "GET", "/poll", { token: begun.data.token });
   assert.equal(quiet.status, 200);
-  assert.deepEqual(quiet.data, { ok: true, want: false });
+  assert.deepEqual(quiet.data, { ok: true, want: false, claimed: true });
 
   const agent = await call(env, "GET", "/poll", { token: claimed.data.token });
   assert.equal(agent.status, 403);

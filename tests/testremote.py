@@ -232,7 +232,7 @@ def testclaimonline(monkeypatch) -> None:
     post(monkeypatch, error=urllib.error.HTTPError(BASE + "/pair/claim", 429, "limit", {}, io.BytesIO(b"{}")))
     with pytest.raises(session.Error) as limit:
         session.claim("482913")
-    assert limit.value.code == "corrupt"
+    assert limit.value.code == "limit"
 
     post(monkeypatch, error=urllib.error.HTTPError(BASE + "/pair/claim", 500, "boom", {}, None))
     with pytest.raises(session.Error) as crashed:
@@ -294,3 +294,21 @@ def testrefreshsource(monkeypatch) -> None:
     stub(monkeypatch, body=cached)
     state = session.fetch(BASE, "devicetoken", refresh=True)
     assert session.live(state) is True
+
+
+def testpeek(monkeypatch) -> None:
+    seen = stub(monkeypatch, body=answer(source="live", blog="myblog", nick="지원"))
+    info = session.peek(token="devicetoken", refresh=True)
+    assert seen["url"] == BASE + "/session?meta=1&refresh=1"
+    assert info["source"] == "live" and info["blog"] == "myblog" and info["valid"] is True
+    assert "secretaut" not in json.dumps(info)
+
+    stub(monkeypatch)  # 서버의 "default" 는 블로그 아이디가 아니라 "모름"이다
+    assert session.peek(token="devicetoken")["blog"] == ""
+
+
+def testexports() -> None:
+    import components
+
+    for module in (session, components):
+        assert [name for name in module.__all__ if not hasattr(module, name)] == []

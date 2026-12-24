@@ -1,6 +1,6 @@
 """로컬 데스크톱 디버그용 — 화면 있는 브라우저에서 사람이 직접 로그인한다.
 
-평소 길은 브라우저 확장 → PC loopback 수신기다. 이 모듈은 화면이 있는 로컬
+평소 길은 브라우저 확장 → ink.bloub.app → ``session.fetch`` 다. 이 모듈은 화면이 있는 로컬
 환경에서만 쓰는 보조 수단이다(자동 로그인·캡차 우회 없음).
 """
 
@@ -54,7 +54,7 @@ def login(
                     return target
                 page.wait_for_timeout(1000)
             raise Error(
-                f"{timeout}초 안에 로그인이 끝나지 않았습니다. timeout 을 늘리거나 브라우저 확장으로 세션을 전달하세요.",
+                f"{timeout}초 안에 로그인이 끝나지 않았습니다. timeout 을 늘리거나 session.fetch 로 받은 세션을 쓰세요(README 2장).",
                 exitcode=1,
             )
         finally:

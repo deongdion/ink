@@ -34,6 +34,7 @@ UNREACHABLE = "unreachable"
 CRASHED = "crashed"
 DENIED = "denied"
 CORRUPT = "corrupt"
+LIMIT = "limit"
 #: 위 코드로 분류되지 않은 일반 오류의 기본값
 REQUEST = "request"
 ERROR = "ERROR"

@@ -1,23 +1,37 @@
-// 팝업 — 상태 표시 · 연결 · 6자리 코드. 쿠키 값은 화면에도 저장소에도 남기지 않는다.
+// 팝업 — 처음에는 로그인 → 연결 → 코드 → 완료를 한 화면에 하나씩, 그 뒤에는 상태만 보여 준다.
+// 쿠키 값은 화면에도 저장소에도 남기지 않는다.
 (function () {
   "use strict";
 
   const $ = (id) => document.getElementById(id);
-  const names = ["NID_AUT", "NID_SES"];
+  const every = 2000;
   // 자주 보는 오류는 짧게. 나머지는 수신기가 준 말을 그대로 보여 준다.
   const words = {
-    missing: "네이버에 로그인하면 알아서 전달해요.",
-    offline: "수신기에 닿지 못했어요. 인터넷 연결을 확인해 주세요.",
-    unpaired: "연결을 눌러 6자리 코드를 만들어 주세요.",
-    wrong: "수신기 주소가 올바르지 않아요."
+    missing: "네이버에 다시 로그인하면 알아서 전달해요.",
+    offline: "서버에 닿지 못했어요. 인터넷 연결을 확인해 주세요.",
+    revoked: "연결이 끊겼어요. 다시 연결해 주세요."
   };
-  let paired = false;
-  let current = { value: "", expires: null };
-  let tried = false;
-  let ticking = null;
+  // 온보딩의 단계. 어느 단계인지는 저장된 상태가 정하니, 팝업을 닫았다 열어도 이어진다.
+  const guide = {
+    login: { at: 0, title: "네이버에 로그인해 주세요", text: "로그인하고 이 창을 다시 열면 이어서 할 수 있어요.", next: "네이버 로그인 열기", mood: ["idle", "curious"], act: login },
+    connect: { at: 1, title: "이 브라우저를 연결할게요", text: "네이버 로그인 쿠키를 암호화해 ink.bloub.app에 보관해요. 연결한 에이전트가 이 로그인으로 블로그에 글을 쓸 수 있어요.", next: "연결하기", mood: ["idle", "auto"], act: connect },
+    code: { at: 2, title: "에이전트에게 코드를 알려 주세요", text: "시간이 지나면 새 코드로 바뀌고, 에이전트가 쓰면 저절로 넘어가요.", next: "코드 복사", mood: ["listening", "auto"], act: copy, later: true },
+    stale: { at: 2, title: "새 코드를 받지 못했어요", text: "앞의 코드는 시간이 지나 쓸 수 없어요.", next: "다시 받기", mood: ["idle", "sorry"], act: renew, later: true },
+    done: { at: 3, title: "에이전트가 연결됐어요", text: "이제 로그인이 바뀔 때마다 알아서 전달해요.", next: "확인", mood: ["idle", "proud"], act: dismiss }
+  };
+
+  let step = "";
+  let code = null;
+  let busy = false;
+  let stuck = false; // 새 코드를 저절로 받다가 실패했다. 이때만 단추로 다시 받게 한다.
+  let told = null; // 방금 누른 것에 대한 한마디. 다음에 무언가 누를 때까지 남는다.
+  let felt = "";
 
   // 아바타의 기분과 표정. BloubAgent/client src/agent/presence.ts 와 같은 뜻으로 쓴다.
   function feel(mood, expression) {
+    const next = `${mood} ${expression || "auto"}`;
+    if (felt === next) return; // 같은 표정을 다시 지으면 처음부터 되풀이된다
+    felt = next;
     $("avatar").setAttribute("mood", mood);
     $("avatar").setAttribute("expression", expression || "auto");
   }
@@ -29,17 +43,12 @@
 
   function say(text, bad) {
     $("notice").hidden = !text;
-    $("notice").classList.toggle("bad", Boolean(bad));
-    $("notice").textContent = text || "";
+    $("notice").dataset.bad = String(Boolean(bad));
+    if ($("notice").textContent !== (text || "")) $("notice").textContent = text || "";
   }
 
-  function complain(fault) {
-    if (!fault) {
-      say("", false);
-      return;
-    }
-    const text = fault.code === "unpaired" ? words.unpaired : words[fault.code] || fault.message || "전달하지 못했어요.";
-    say(text, fault.code !== "missing");
+  function explain(fault) {
+    return words[fault.code] || fault.message || "전달하지 못했어요. 잠시 뒤 다시 해 주세요.";
   }
 
   function ago(at) {
@@ -52,53 +61,92 @@
     return then.toLocaleDateString("ko-KR");
   }
 
-  // 6자리 코드와 남은 시간. 만료됐으면 새 코드를 받으라고 말한다.
-  function tick() {
-    const now = Date.now();
-    const until = current.expires ? new Date(current.expires).getTime() : 0;
-    const left = until - now;
-    const alive = Boolean(current.value) && left > 0;
-    $("paircode").textContent = alive ? current.value : "------";
-    $("paircode").dataset.alive = String(alive);
-    $("copy").disabled = !alive;
-    if (alive) {
-      const seconds = Math.ceil(left / 1000);
-      $("pairleft").textContent = `${Math.floor(seconds / 60)}분 ${String(seconds % 60).padStart(2, "0")}초 남았어요 · 5분 안에 한 번만 쓸 수 있어요`;
-    } else {
-      $("pairleft").textContent = current.value
-        ? "코드가 만료됐어요 — 새 코드 발급을 눌러 주세요"
-        : "새 코드 발급을 눌러 주세요";
-    }
+  function left() {
+    return code && code.expires ? new Date(code.expires).getTime() - Date.now() : 0;
   }
 
-  function render(status) {
-    const local = status.local || {};
-    const found = names.filter((name) => (local.names || []).includes(name));
-    const last = status.last;
-    // 연결 전의 오류는 "연결 필요" 하나로 충분하다.
-    const fault = status.paired ? status.fault : null;
-    paired = Boolean(status.paired);
-    current = status.code && status.code.value ? status.code : { value: "", expires: null };
+  function tick() {
+    if (step !== "code") return;
+    const seconds = Math.ceil(left() / 1000);
+    if (seconds <= 0) {
+      $("pairleft").textContent = "새 코드로 바꾸고 있어요";
+      return; // 다음 refresh 가 바꾼다
+    }
+    $("pairleft").textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")} 안에 한 번만 쓸 수 있어요`;
+  }
 
-    $("login").textContent = local.valid ? "로그인됨" : found.length ? "다시 로그인 필요" : "로그인 안 됨";
-    $("login").title = names.map((name) => `${name} ${found.includes(name) ? "있음" : "없음"}`).join(", ");
+  function where(status) {
+    if (!status.paired) return status.local.valid ? "connect" : "login";
+    if (!code) return "";
+    if (code.claimed) return "done";
+    return left() > 0 ? "code" : "stale";
+  }
+
+  // 시간이 지난 코드는 누르지 않아도 새 코드로 바꾼다. 화면은 새 코드가 올 때까지 그대로 둔다.
+  function swap() {
+    busy = true;
+    chrome.runtime.sendMessage({ type: "renew" }, (result) => {
+      const failed = chrome.runtime.lastError || !result;
+      busy = false;
+      stuck = Boolean(failed || !result.ok);
+      if (stuck && !failed) told = { text: explain(result), bad: true };
+      refresh();
+    });
+  }
+
+  function render(status, watched) {
+    const local = status.local;
+    const last = status.last;
+    const fault = status.fault;
+    code = status.code && status.code.value ? status.code : null;
+    const next = where(status);
+    if (next === "stale" && !stuck) {
+      // 만료 직전에 에이전트가 썼을 수 있으니 서버에 한 번 물어본 뒤에 바꾼다.
+      if (watched) swap();
+      else refresh(true);
+      return;
+    }
+    if (next !== "stale") stuck = false;
+    step = next;
+
+    const now = guide[step];
+    $("guide").hidden = !now;
+    $("status").hidden = Boolean(now);
+    $("badge").hidden = Boolean(now);
+    $("options").hidden = false;
+
+    if (now) {
+      $("title").textContent = now.title;
+      $("text").textContent = now.text;
+      if (!$("next").dataset.said) $("next").textContent = now.next;
+      $("next").disabled = false;
+      $("later").hidden = !now.later;
+      $("codebox").hidden = step !== "code";
+      $("paircode").textContent = step === "code" ? code.value : "";
+      $("steps").hidden = now.at > 2;
+      [...$("steps").children].forEach((dot, at) => { dot.dataset.now = String(at === now.at); });
+      feel(...now.mood);
+      tick();
+      // 연결 전에는 끊겼다는 소식만 뜻이 있다. "연결 필요" 같은 말은 화면이 이미 하고 있다.
+      const news = !status.paired && fault && fault.code === "revoked" ? { text: explain(fault), bad: true } : null;
+      const shown = told || news;
+      say(shown && shown.text, shown && shown.bad);
+      return;
+    }
+
+    $("who").textContent = !local.valid ? "로그인 필요" : status.blog || "로그인됨";
+    $("who").title = status.nick || "";
     $("expiryrow").hidden = !local.valid;
     $("expiry").textContent = local.expires ? local.expires.slice(0, 10).split("-").map(Number).join(". ") + "." : "브라우저를 닫을 때";
     $("expiry").title = local.expires || "";
     $("delivery").textContent = last ? (last.valid ? ago(last.at) : "실패") : "아직 없음";
     $("delivery").title = last && last.at ? new Date(last.at).toLocaleString("ko-KR") : "";
+    $("renew").disabled = false;
+    $("deliver").disabled = false;
+    $("deliver").textContent = local.valid ? "지금 전달" : "네이버 로그인 열기";
+    $("deliver").dataset.login = String(!local.valid);
 
-    $("unlinked").hidden = paired;
-    $("linked").hidden = !paired;
-    $("who").textContent = status.blog || "아직 못 찾음";
-    $("who").title = status.blog || "";
-    $("whoNick").textContent = status.nick || "—";
-    $("deliver").disabled = !paired || !local.valid;
-
-    if (!paired) {
-      plate("연결 필요");
-      feel("idle", "curious");
-    } else if (!local.valid) {
+    if (!local.valid) {
       plate("로그인 필요");
       feel("idle", "curious");
     } else if (fault || (last && !last.valid)) {
@@ -108,27 +156,99 @@
       plate("전달됨", true);
       feel("idle", "smile");
     } else {
-      plate("연결됨", true);
+      plate("전달 준비됨", true);
       feel("idle");
     }
+    const news = !local.valid ? { text: words.missing } : fault ? { text: explain(fault), bad: true } : null;
+    const shown = told || news;
+    say(shown && shown.text, shown && shown.bad);
+  }
 
-    complain(fault);
-    tick();
+  function refresh(ask) {
+    if (busy) return;
+    const watch = ask === true || step === "code";
+    chrome.runtime.sendMessage({ type: "status", watch: watch }, (status) => {
+      if (busy) return;
+      if (chrome.runtime.lastError || !status || !status.ok) {
+        plate("확인 실패");
+        say("상태를 읽지 못했어요. 팝업을 닫았다 다시 열어 주세요.", true);
+        return;
+      }
+      render(status, watch);
+    });
+  }
 
-    // 예전 버전에서 연결만 해 둔 경우: 한 번 더 전달해 네이버 아이디를 찾아 채운다.
-    if (paired && local.valid && !status.blog && !tried) {
-      tried = true;
-      chrome.runtime.sendMessage({ type: "deliver" }, () => {
-        void chrome.runtime.lastError;
-        refresh();
-      });
+  // 누른 단추를 잠그고 일이 끝나면 상태를 다시 읽는다. 실패하면 왜인지 남긴다.
+  function ask(type, button, doing) {
+    busy = true;
+    told = null;
+    say("");
+    button.disabled = true;
+    if (doing) button.textContent = doing;
+    feel("working");
+    chrome.runtime.sendMessage({ type: type }, (result) => {
+      const failed = chrome.runtime.lastError || !result;
+      busy = false;
+      if (failed) told = { text: "하지 못했어요. 잠시 뒤 다시 해 주세요.", bad: true };
+      else if (!result.ok) told = { text: explain(result), bad: result.code !== "missing" };
+      refresh();
+    });
+  }
+
+  function login() {
+    chrome.tabs.create({ url: "https://nid.naver.com/nidlogin.login" });
+  }
+
+  function connect() {
+    ask("connect", $("next"), "연결 중");
+  }
+
+  function renew() {
+    ask("renew", $("next"), "만드는 중");
+  }
+
+  function dismiss() {
+    told = null;
+    chrome.storage.local.set({ code: null }, refresh);
+  }
+
+  function copied() {
+    $("next").dataset.said = "true";
+    $("next").textContent = "복사했어요";
+    setTimeout(() => {
+      delete $("next").dataset.said;
+      if (guide[step]) $("next").textContent = guide[step].next;
+    }, 1500);
+  }
+
+  async function copy() {
+    if (!code) return;
+    try {
+      await navigator.clipboard.writeText(code.value);
+      copied();
+    } catch (e) {
+      told = { text: "복사하지 못했어요. 코드를 직접 알려 주세요.", bad: true };
+      refresh();
     }
   }
 
-  // 화면은 이 팝업 하나뿐이다. 첫 화면과 고급 설정이 서로 자리를 바꾼다.
+  $("next").addEventListener("click", () => { if (guide[step]) guide[step].act(); });
+  $("later").addEventListener("click", dismiss);
+  $("renew").addEventListener("click", () => ask("renew", $("renew")));
+  $("deliver").addEventListener("click", () => {
+    if ($("deliver").dataset.login === "true") {
+      login();
+      return;
+    }
+    plate("전달 중");
+    ask("deliver", $("deliver"), "전달 중");
+  });
+
+  // 화면은 이 팝업 하나뿐이다. 첫 화면과 설정이 서로 자리를 바꾼다.
   function turn(settings) {
     $("home").hidden = settings;
     $("settings").hidden = !settings;
+    told = null;
     if (settings) {
       document.dispatchEvent(new Event("settings"));
       $("back").focus();
@@ -136,86 +256,6 @@
       refresh();
     }
   }
-
-  function refresh(refused) {
-    chrome.runtime.sendMessage({ type: "status" }, (status) => {
-      if (chrome.runtime.lastError || !status || !status.ok) {
-        plate("확인 실패");
-        return;
-      }
-      render(status);
-      if (refused && paired) say(refused.message || "전달하지 못했어요.", true);
-    });
-  }
-
-  $("connect").addEventListener("click", () => {
-    $("connect").disabled = true;
-    $("connect").textContent = "연결 중";
-    say("", false);
-    plate("연결 중");
-    feel("working");
-    chrome.runtime.sendMessage({ type: "connect" }, (result) => {
-      $("connect").disabled = false;
-      $("connect").textContent = "연결";
-      if (chrome.runtime.lastError || !result) {
-        say("연결하지 못했어요.", true);
-      } else if (!result.ok) {
-        say(result.message || "연결하지 못했어요.", result.code !== "missing");
-      }
-      refresh();
-    });
-  });
-
-  $("renew").addEventListener("click", () => {
-    $("renew").disabled = true;
-    chrome.runtime.sendMessage({ type: "renew" }, (result) => {
-      $("renew").disabled = false;
-      if (!chrome.runtime.lastError && result && result.ok) {
-        say("새 코드를 만들었어요.", false);
-      } else if (!chrome.runtime.lastError && result) {
-        say(result.message || "새 코드를 받지 못했어요.", true);
-      }
-      refresh();
-    });
-  });
-
-  function copied() {
-    const button = $("copy");
-    const before = button.textContent;
-    button.textContent = "복사됨";
-    setTimeout(() => { button.textContent = before; }, 1500);
-  }
-
-  $("copy").addEventListener("click", async () => {
-    if (!current.value) return;
-    try {
-      await navigator.clipboard.writeText(current.value);
-      copied();
-      return;
-    } catch (e) { /* 아래 대체 경로 */ }
-    const area = document.createElement("textarea");
-    area.value = current.value;
-    area.setAttribute("readonly", "");
-    area.style.position = "fixed";
-    area.style.opacity = "0";
-    document.body.appendChild(area);
-    area.select();
-    try { document.execCommand("copy"); copied(); } catch (e) { say("복사하지 못했어요.", true); }
-    area.remove();
-  });
-
-  $("deliver").addEventListener("click", () => {
-    if (!paired) return;
-    $("deliver").disabled = true;
-    $("deliver").textContent = "전달 중";
-    say("", false);
-    plate("전달 중");
-    feel("working");
-    chrome.runtime.sendMessage({ type: "deliver" }, (result) => {
-      $("deliver").textContent = "지금 전달";
-      refresh(chrome.runtime.lastError || !result ? { code: "", message: "" } : result.ok ? null : result);
-    });
-  });
 
   // 누르면 말랑하게 눌리고, 잡아당기면 볼이 늘어난다.
   $("avatar").addEventListener("pointerdown", () => $("avatar").setAttribute("pressed", ""));
@@ -225,6 +265,7 @@
   $("back").addEventListener("click", () => turn(false));
   document.addEventListener("home", () => turn(false));
 
-  if (!ticking) ticking = setInterval(tick, 1000);
+  setInterval(tick, 1000);
+  setInterval(refresh, every);
   refresh();
 })();

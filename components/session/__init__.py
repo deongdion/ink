@@ -1,18 +1,19 @@
-"""Naver login session — store, check, loopback receiver, remote fetch, blogid cache.
+"""Naver login session — store, check, remote claim/peek/fetch, blog id cache.
 
 Public API::
 
     from components import session
 
     session.save("NID_AUT=...; NID_SES=...")          # or a state dict / file
-    session.status()                                   # {"found", "haslogin", "names", ...}
+    session.status()                                   # {"found", "valid", "names", "expires", "path"}
     session.status(check=True)                         # also verifies live via HTTP
-    session.check()                                    # {"loggedin", "blogid", "nickname", ...}
-    session.pair()                                     # pairing token file for the extension
-    session.serve()                                    # loopback receiver on 127.0.0.1:8766
+    session.check()                                    # {"signed", "id", "nick", "status"}
     session.claim("482913")                            # 6-digit code from extension → {"token", "blog", "user", "nick"}
-    session.fetch(url, token, blog=None, refresh=False)  # read the remote ink.bloub.app session (refresh=True: ask browser now)
-    session.clear()                                    # delete session file (+ blogid cache)
+    session.peek(token=token, refresh=True)            # which blog, how fresh — no cookies
+    session.save(session.fetch(token=token))           # remote session → default file, where Blog() reads it
+    session.clear()                                    # delete session file (+ blog id cache)
+
+``pair()`` / ``serve()`` are the old loopback receiver. The Bloub Ink extension no longer talks to it.
 """
 
 from __future__ import annotations
@@ -23,7 +24,7 @@ from typing import Any, Callable, Iterable, Mapping
 from ..errors import EXPIRED, MISSING
 from . import meta as meta
 from .check import ENDPOINT, verify, ensure
-from .remote import BASE, claim, fetch
+from .remote import BASE, claim, fetch, peek
 from .store import (
     COOKIES,
     DOMAINS,
@@ -105,7 +106,7 @@ def status(
         return payload
     if not payload["found"]:
         raise Error(
-            "세션 파일이 없습니다 — 브라우저 확장으로 세션을 전달하거나 `components.session.save()` 로 저장해 주세요",
+            "세션 파일이 없습니다 — session.save(session.fetch(token=토큰)) 로 받아 저장하세요. 토큰은 확장의 6자리 코드를 session.claim(code) 에 넣어 받습니다(README 2장)",
             code=MISSING,
             details={"path": str(store.path)},
         )
@@ -133,8 +134,8 @@ def check(
 ) -> dict[str, Any]:
     """Verify the session live through ``BlogUserInfo.naver`` (read-only HTTP).
 
-    Returns ``{"loggedin", "blogid", "nickname", "httpstatus", ...}`` and refreshes
-    the blogid cache when logged in. With ``requirelogin=True`` a logged-out
+    Returns ``{"signed", "id", "nick", "status", ...}`` and refreshes
+    the blog id cache when logged in. With ``strict=True`` a logged-out
     session raises ``EXPIRED``.
     """
     store = Store(session)
@@ -157,7 +158,7 @@ def pair(
     rotate: bool = False,
     reveal: bool = False,
 ) -> dict[str, Any]:
-    """Create (or rotate) the extension pairing token file. The token value is never logged."""
+    """Old loopback receiver only: create (or rotate) its token file. Not for ink.bloub.app — use ``claim()``."""
     from . import receiver
 
     path = receiver.where(token)
@@ -177,42 +178,35 @@ def serve(
     session: str | Path | None = None,
     token: str | Path | None = None,
 ) -> int:
-    """Run the loopback receiver (127.0.0.1:8766 by default) until interrupted."""
+    """Old loopback receiver (127.0.0.1:8766); blocks until interrupted. The extension no longer uses it."""
     from . import receiver
 
     return receiver.serve(port, session=session, token=token)
 
 
 __all__ = [
-    "ALLOWEDCOOKIES",
-    "ALLOWEDDOMAINS",
-    "BLOGUSERINFOURL",
-    "NAVERDOMAIN",
-    "SessionError",
-    "SessionStore",
+    "BASE",
+    "COOKIES",
+    "DOMAIN",
+    "DOMAINS",
+    "ENDPOINT",
+    "Error",
+    "Store",
     "check",
-    "checksession",
     "claim",
     "clear",
-    "cookiesummary",
-    "defaultstatepath",
-    "ensureloggedin",
+    "ensure",
     "fetch",
-    "filterallowed",
-    "hasalllogin",
-    "haslogincookies",
-    "importcookieheader",
-    "isallowedcookie",
-    "isexpired",
-    "loadstoragestate",
+    "live",
     "pair",
-    "parsecookieheader",
+    "parse",
+    "peek",
     "save",
-    "savestoragestate",
     "serve",
-    "statefromcookiesfile",
+    "state",
     "status",
-    "storagestatefromcookies",
-    "summarizecookieheader",
+    "summary",
     "validate",
+    "verify",
+    "wrap",
 ]
