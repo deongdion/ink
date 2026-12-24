@@ -15,7 +15,7 @@ from PIL import Image, ImageChops, ImageDraw
 from components.images import sanitize as images
 
 
-def read_exif(path: Path) -> dict:
+def readexif(path: Path) -> dict:
     with Image.open(path) as image:
         exif = image.getexif()
         sub = exif.get_ifd(0x8769)
@@ -31,15 +31,15 @@ def read_exif(path: Path) -> dict:
         }
 
 
-def pixel_distance(a: Path, b: Path) -> dict[str, float]:
+def diff(a: Path, b: Path) -> dict[str, float]:
     with Image.open(a) as ia, Image.open(b) as ib:
         left = ia.convert("RGB").resize((128, 128), Image.BILINEAR)
         right = ib.convert("RGB").resize((128, 128), Image.BILINEAR)
     diff = ImageChops.difference(left, right).convert("L")
     values = list(diff.tobytes())
     return {
-        "mean_abs": sum(values) / len(values),
-        "changed_ratio": sum(1 for v in values if v > 2) / len(values),
+        "meanabs": sum(values) / len(values),
+        "changedratio": sum(1 for v in values if v > 2) / len(values),
     }
 
 
@@ -49,7 +49,7 @@ def signature(path: Path) -> dict:
     values = list(gray.tobytes())
     threshold = statistics.mean(values)
     bits = "".join("1" if value > threshold else "0" for value in values)
-    return {"luma_mean": statistics.mean(values), "ahash": bits}
+    return {"lumamean": statistics.mean(values), "ahash": bits}
 
 
 def hamming(a: str, b: str) -> int:
@@ -61,7 +61,7 @@ def sources(tmp_path: Path) -> list[Path]:
     """서로 다른 작은 원본 3장 — 생성 이미지 대신 쓴다."""
     out = []
     for index, color in enumerate(((30, 40, 60), (200, 120, 60), (90, 160, 120))):
-        path = tmp_path / f"src_{index}.png"
+        path = tmp_path / f"src{index}.png"
         image = Image.new("RGB", (360, 300), color)
         draw = ImageDraw.Draw(image)
         # 평면 색만 있으면 회전·리사이즈 뒤에도 "같은 픽셀"이 많다 — 결이 있는 배경을 쓴다
@@ -78,90 +78,91 @@ def sources(tmp_path: Path) -> list[Path]:
     return out
 
 
-def test_natural_filename_patterns() -> None:
+def testpattern() -> None:
     rng = random.Random(1)
     names = set()
     for index in range(40):
-        device = images.pick_device(rng)
-        name = images.natural_name(device, images.session_time(rng), rng)
-        names.add(name.split("_")[0] if name.startswith("IMG_") is False else "IMG_")
+        device = images.pick(rng)
+        name = images.label(device, images.clock(rng), rng)
+        assert "_" not in name
+        names.add(name[:3])
         assert name.endswith(".jpg")
         assert "cp" not in name and "d10" not in name
-    assert "IMG_" in names or "DSC" in names
+    assert "IMG" in names or "DSC" in names
 
 
-def test_sanitize_changes_pixels_and_adds_camera_exif(sources: list[Path], tmp_path: Path) -> None:
-    result = images.sanitize_file(sources[0], tmp_path / "out", kind="body", seed=3)
-    distance = pixel_distance(sources[0], Path(result.path))
-    assert distance["changed_ratio"] > 0.5, distance
-    assert distance["mean_abs"] > 1.0, distance
-    exif = read_exif(Path(result.path))
+def testinformation(sources: list[Path], tmp_path: Path) -> None:
+    result = images.clean(sources[0], tmp_path / "out", kind="body", seed=3)
+    gap = diff(sources[0], Path(result.path))
+    assert gap["changedratio"] > 0.5, gap
+    assert gap["meanabs"] > 1.0, gap
+    exif = readexif(Path(result.path))
     assert exif["Make"] and exif["Model"]
     assert exif["DateTimeOriginal"]
     assert exif["gps"] is False
-    assert result.exif_tags >= 5
+    assert result.tags >= 5
     with Image.open(result.path) as image:
         assert image.format == "JPEG"
         assert image.size == (result.width, result.height)
     assert result.width != result.height  # 본문은 정사각 고정이 아니다
 
 
-def test_thumbnail_stays_square(sources: list[Path], tmp_path: Path) -> None:
-    result = images.sanitize_file(sources[0], tmp_path / "thumb", kind="thumb", seed=5)
+def testsquare(sources: list[Path], tmp_path: Path) -> None:
+    result = images.clean(sources[0], tmp_path / "thumb", kind="thumb", seed=5)
     assert abs(result.width - result.height) <= 0, (result.width, result.height)
     assert 990 <= result.width <= 1090
 
 
-def test_three_runs_differ_in_name_size_and_metadata(sources: list[Path], tmp_path: Path) -> None:
-    runs = [images.sanitize_post(sources, tmp_path / f"run{index}", thumb_index=0, seed=20 + index)
+def testcontact(sources: list[Path], tmp_path: Path) -> None:
+    runs = [images.batch(sources, tmp_path / f"run{index}", thumb=0, seed=20 + index)
             for index in range(3)]
     names = [image.name for run in runs for image in run]
     assert len(set(names)) == len(names), names
-    devices = {(run[0].device, run[0].taken_at) for run in runs}
+    devices = {(run[0].device, run[0].taken) for run in runs}
     assert len(devices) == 3
     sizes = {(image.width, image.height) for run in runs for image in run[1:]}
     assert len(sizes) == 6, sizes
     # 같은 원본이라도 회전·크롭·노이즈·재인코딩이 달라 픽셀이 달라진다
-    luma = [signature(Path(image.path))["luma_mean"] for run in runs for image in run]
+    luma = [signature(Path(image.path))["lumamean"] for run in runs for image in run]
     assert len({round(value, 2) for value in luma}) == len(luma), luma
     hashes = [signature(Path(image.path))["ahash"] for run in runs for image in run]
     distances = [hamming(hashes[0], other) for other in hashes[1:]]
     assert max(distances) >= 2, distances
 
 
-def test_post_keeps_one_device_and_one_session(sources: list[Path], tmp_path: Path) -> None:
-    results = images.sanitize_post(sources, tmp_path / "session", thumb_index=0, seed=9)
+def testsession(sources: list[Path], tmp_path: Path) -> None:
+    results = images.batch(sources, tmp_path / "session", thumb=0, seed=9)
     assert len(results) == 3
-    makes = {read_exif(Path(item.path))["Make"] for item in results}
-    models = {read_exif(Path(item.path))["Model"] for item in results}
+    makes = {readexif(Path(item.path))["Make"] for item in results}
+    models = {readexif(Path(item.path))["Model"] for item in results}
     assert len(makes) == 1 and len(models) == 1
-    dates = sorted(read_exif(Path(item.path))["DateTimeOriginal"] for item in results)
+    dates = sorted(readexif(Path(item.path))["DateTimeOriginal"] for item in results)
     assert dates[0] <= dates[-1]
-    assert len({item.taken_at[:10] for item in results}) == 1
+    assert len({item.taken[:10] for item in results}) == 1
 
 
-def test_ratio_pool_varies(tmp_path: Path, sources: list[Path]) -> None:
+def testvaries(tmp_path: Path, sources: list[Path]) -> None:
     rng = random.Random(4)
-    ratios = [images.target_size("body", rng, key) for key in images.BODY_SIZES]
-    for (width, height), key in zip(ratios, images.BODY_SIZES):
-        expect_w, expect_h = images.BODY_SIZES[key]
-        assert abs(width - expect_w) <= 12 and abs(height - expect_h) <= 12
-        assert abs(width / height - expect_w / expect_h) < 0.05
+    ratios = [images.frame("body", rng, key) for key in images.SIZES]
+    for (width, height), key in zip(ratios, images.SIZES):
+        wide, high = images.SIZES[key]
+        assert abs(width - wide) <= 12 and abs(height - high) <= 12
+        assert abs(width / height - wide / high) < 0.05
 
 
-def test_exif_fallback_without_piexif(sources: list[Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def testbusiness(sources: list[Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """piexif 가 없는 환경에서도 EXIF 를 직접 써서 붙인다."""
     monkeypatch.setattr(images, "piexif", None)
-    result = images.sanitize_file(sources[0], tmp_path / "fallback", kind="body", seed=8)
-    exif = read_exif(Path(result.path))
+    result = images.clean(sources[0], tmp_path / "fallback", kind="body", seed=8)
+    exif = readexif(Path(result.path))
     assert exif["Make"] and exif["Model"]
     assert exif["DateTimeOriginal"]
     assert exif["gps"] is False
-    assert result.exif_tags >= 5
+    assert result.tags >= 5
 
 
-def test_seed_is_reproducible(sources: list[Path], tmp_path: Path) -> None:
-    first = images.sanitize_post(sources, tmp_path / "a", thumb_index=0, seed=77)
-    second = images.sanitize_post(sources, tmp_path / "b", thumb_index=0, seed=77)
+def testonline(sources: list[Path], tmp_path: Path) -> None:
+    first = images.batch(sources, tmp_path / "a", thumb=0, seed=77)
+    second = images.batch(sources, tmp_path / "b", thumb=0, seed=77)
     assert [item.name for item in first] == [item.name for item in second]
     assert [item.width for item in first] == [item.width for item in second]

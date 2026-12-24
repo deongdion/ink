@@ -11,8 +11,8 @@
        @registry.register("cta", description="가운데 문구 + 링크 카드")
        def cta(ctx):
            return [
-               blocks.text_block(ctx.id("t"), ctx.get("text"), align="center"),
-               blocks.create_block("link", ctx.id("l")),
+               blocks.textblock(ctx.id("t"), ctx.get("text"), align="center"),
+               blocks.createblock("link", ctx.id("l")),
            ]
 
 2. **JSON/YAML 정의** — 코드 없이 조합만으로 만든다::
@@ -40,22 +40,22 @@ from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
 
 from . import blocks, tables
-from ..errors import ComponentError
+from ..errors import Fault
 
-NAME = re.compile(r"^[a-z][a-z0-9_]{1,40}$")
-_FIELD = re.compile(r"\{([a-zA-Z_][a-zA-Z0-9_.]*)\}")
-_ESCAPE = "\x00NB_OPEN\x00"
+NAME = re.compile(r"^[a-z][a-z0-9]{1,40}$")
+FIELD = re.compile(r"\{([a-zA-Z_][a-zA-Z0-9_.]*)\}")
+ESCAPE = "\x00nbopen\x00"
 
 
-class RegistryError(ComponentError, ValueError):
+class Error(Fault, ValueError):
     """등록·정의가 잘못됐을 때."""
 
-    code = "TEMPLATE_INVALID"
-    exit_code = 2
+    code = "template"
+    exitcode = 2
 
 
 @dataclass
-class BlockContext:
+class Context:
     """블럭 하나를 만들 때 넘기는 재료.
 
     ``content`` 는 채우기 단계의 콘텐츠 사전이다(템플릿만 만들 때는 비어 있다).
@@ -63,14 +63,14 @@ class BlockContext:
     낼 때 겹치지 않게 한다.
     """
 
-    block_id: str
+    slug: str
     pinned: str | None = None
     content: Mapping[str, Any] = field(default_factory=dict)
-    text_style: Mapping[str, Any] = field(default_factory=dict)
+    sheet: Mapping[str, Any] = field(default_factory=dict)
     index: int = 0
 
     def id(self, part: str = "") -> str:
-        return self.block_id if not part else f"{self.block_id}-{part}"
+        return self.slug if not part else f"{self.slug}-{part}"
 
     def get(self, key: str, default: Any = "") -> Any:
         value: Any = self.content
@@ -83,10 +83,10 @@ class BlockContext:
 
     @property
     def heading(self) -> dict[str, Any]:
-        return blocks.head_style(self.text_style)
+        return blocks.head(self.sheet)
 
 
-Factory = Callable[[BlockContext], Any]
+Factory = Callable[[Context], Any]
 
 
 @dataclass
@@ -99,26 +99,26 @@ class Entry:
     definition: Any = None
 
 
-class BlockRegistry:
+class Registry:
     """블럭 이름 → 만드는 함수. 기본 블럭도 여기 들어 있어 한눈에 보인다."""
 
     def __init__(self) -> None:
-        self._entries: dict[str, Entry] = {}
+        self.entries: dict[str, Entry] = {}
 
     # -- 만들기 ------------------------------------------------------------
     @classmethod
     def builtin(cls) -> "BlockRegistry":
-        """기본 블럭 + 내장 프리셋(cta·callout·notice_box)."""
+        """기본 블럭 + 내장 프리셋(cta·callout·noticebox)."""
         registry = cls()
-        registry._install_builtins()
+        registry.install()
         return registry
 
-    def _install_builtins(self) -> None:
+    def install(self) -> None:
         descriptions = {
             "text": "본문 문단(줄바꿈 하나가 문단 하나)",
             "image": "사진 한 장",
             "sticker": "스티커(정적/애니메이션 팩)",
-            "quote": "인용구 — quote(default_center) 처럼 모양+정렬",
+            "quote": "인용구 — quote(defaultcenter) 처럼 모양+정렬",
             "line": "가로 구분선 — line(line5)",
             "link": "링크 카드(oglink)",
             "table": "표 — 마크다운 표를 넣으면 자동 변환",
@@ -129,9 +129,9 @@ class BlockRegistry:
             "map": "네이버 지도 — map(<placeId>)",
         }
         for slot in blocks.SLOTS:
-            self._entries[slot] = Entry(
+            self.entries[slot] = Entry(
                 slot,
-                lambda ctx, _slot=slot: blocks.create_block(_slot, ctx.block_id, ctx.pinned),
+                lambda ctx, slot=slot: blocks.make(slot, ctx.slug, ctx.pinned),
                 descriptions.get(slot, ""),
                 "builtin",
             )
@@ -152,13 +152,13 @@ class BlockRegistry:
             {
                 "description": "가운데 정렬 인용구 한 칸",
                 "blocks": [
-                    {"type": "quote", "layout": "default_center", "from": "text"},
+                    {"type": "quote", "layout": "defaultcenter", "from": "text"},
                 ],
             },
         )
         self.register(
-            "notice_box",
-            self._notice_box,
+            "notice",
+            self.notice,
             description="테두리 안내 박스 — title + lines(줄마다 {text, url})",
         )
 
@@ -173,10 +173,10 @@ class BlockRegistry:
         replace: bool = False,
     ):
         """블럭을 등록한다. ``@registry.register("이름")`` 또는 직접 호출."""
-        self._check_name(name, replace)
+        self.check(name, replace)
 
         def install(function: Factory) -> Factory:
-            self._entries[name] = Entry(
+            self.entries[name] = Entry(
                 name,
                 function,
                 description or (function.__doc__ or "").strip().split("\n")[0],
@@ -184,8 +184,8 @@ class BlockRegistry:
                 tuple(aliases),
             )
             for alias in aliases:
-                self._check_name(alias, replace)
-                self._entries[alias] = self._entries[name]
+                self.check(alias, replace)
+                self.entries[alias] = self.entries[name]
             return function
 
         return install(factory) if factory is not None else install
@@ -200,9 +200,9 @@ class BlockRegistry:
         replace: bool = False,
     ) -> None:
         """선언형 정의(JSON/YAML 과 같은 모양)를 블럭으로 등록한다."""
-        self._check_name(name, replace)
-        factory, spec = compile_preset(definition)
-        self._entries[name] = Entry(
+        self.check(name, replace)
+        factory, spec = compile(definition)
+        self.entries[name] = Entry(
             name,
             factory,
             description or str(spec.get("description") or ""),
@@ -211,8 +211,8 @@ class BlockRegistry:
             definition,
         )
         for alias in aliases:
-            self._check_name(alias, replace)
-            self._entries[alias] = self._entries[name]
+            self.check(alias, replace)
+            self.entries[alias] = self.entries[name]
 
     def load(self, source: Mapping[str, Any] | str | Path, *, replace: bool = False) -> list[str]:
         """JSON/YAML 정의 파일(또는 사전)에서 여러 블럭을 한 번에 등록한다.
@@ -224,12 +224,12 @@ class BlockRegistry:
                 description: ...
                 blocks: [ {type: text, ...}, ... ]
         """
-        data = _read_definition(source)
+        data = read(source)
         if not isinstance(data, Mapping):
-            raise RegistryError("블럭 정의는 사전이어야 합니다")
+            raise Error("블럭 정의는 사전이어야 합니다")
         items = data.get("blocks", data)
         if not isinstance(items, Mapping):
-            raise RegistryError("'blocks' 아래에 블럭 정의를 두세요")
+            raise Error("'blocks' 아래에 블럭 정의를 두세요")
         added = []
         for name, spec in items.items():
             if name.startswith("_"):
@@ -243,25 +243,25 @@ class BlockRegistry:
                     replace=replace,
                 )
             else:
-                raise RegistryError(f"'{name}' 정의는 사전이어야 합니다")
+                raise Error(f"'{name}' 정의는 사전이어야 합니다")
             added.append(name)
         return added
 
     # -- 쓰기 --------------------------------------------------------------
     def __contains__(self, name: object) -> bool:
-        return name in self._entries
+        return name in self.entries
 
-    def is_custom(self, name: str) -> bool:
+    def custom(self, name: str) -> bool:
         """기본 슬롯이 아닌 내가 등록한 블럭인가."""
-        return name in self._entries and self._entries[name].kind != "builtin"
+        return name in self.entries and self.entries[name].kind != "builtin"
 
     def entry(self, name: str) -> Entry:
-        if name not in self._entries:
+        if name not in self.entries:
             near = ", ".join(self.names()[:12])
             raise KeyError(f"등록되지 않은 블럭 '{name}' — 쓸 수 있는 이름: {near} …")
-        return self._entries[name]
+        return self.entries[name]
 
-    def create(self, name: str, ctx: BlockContext) -> list[dict[str, Any]]:
+    def create(self, name: str, ctx: Context) -> list[dict[str, Any]]:
         """블럭을 만든다 — 한 블럭이 컴포넌트 여럿을 낼 수 있어 목록으로 돌려준다."""
         made = self.entry(name).factory(ctx)
         if made is None:
@@ -270,20 +270,20 @@ class BlockRegistry:
         out: list[dict[str, Any]] = []
         for index, item in enumerate(items):
             if not isinstance(item, Mapping):
-                raise RegistryError(f"블럭 '{name}' 이 컴포넌트 사전이 아닌 값을 냈습니다")
+                raise Error(f"블럭 '{name}' 이 컴포넌트 사전이 아닌 값을 냈습니다")
             component = dict(item)
             component.setdefault("id", ctx.id(str(index + 1)))
             out.append(component)
         return out
 
     def names(self) -> list[str]:
-        return [name for name, entry in self._entries.items() if entry.name == name]
+        return [name for name, entry in self.entries.items() if entry.name == name]
 
     def describe(self) -> list[dict[str, Any]]:
         """블럭·프리셋 목록(이름·종류·설명)."""
         seen = set()
         out = []
-        for entry in self._entries.values():
+        for entry in self.entries.values():
             if entry.name in seen:
                 continue
             seen.add(entry.name)
@@ -298,14 +298,14 @@ class BlockRegistry:
         return sorted(out, key=lambda item: (item["kind"] != "builtin", item["name"]))
 
     # -- 내부 --------------------------------------------------------------
-    def _check_name(self, name: str, replace: bool) -> None:
+    def check(self, name: str, replace: bool) -> None:
         if not NAME.match(name or ""):
-            raise RegistryError(f"블럭 이름은 소문자·숫자·밑줄 2~41자입니다: '{name}'")
-        if name in self._entries and not replace:
-            raise RegistryError(f"이미 있는 블럭 이름입니다: '{name}' (replace=True 로 덮어쓰기)")
+            raise Error(f"블럭 이름은 소문자·숫자·밑줄 2~41자입니다: '{name}'")
+        if name in self.entries and not replace:
+            raise Error(f"이미 있는 블럭 이름입니다: '{name}' (replace=True 로 덮어쓰기)")
 
     @staticmethod
-    def _notice_box(ctx: BlockContext) -> dict[str, Any]:
+    def notice(ctx: Context) -> dict[str, Any]:
         lines = ctx.get("lines") or []
         made = []
         for line in lines:
@@ -313,7 +313,7 @@ class BlockRegistry:
                 made.append({"text": str(line.get("text") or ""), "url": str(line.get("url") or "")})
             else:
                 made.append({"text": str(line), "url": ""})
-        return tables.box(ctx.block_id, str(ctx.get("title") or ctx.pinned or ""), made)
+        return tables.box(ctx.slug, str(ctx.get("title") or ctx.pinned or ""), made)
 
 
 # ---------------------------------------------------------------------------
@@ -321,136 +321,136 @@ class BlockRegistry:
 # ---------------------------------------------------------------------------
 
 
-def compile_preset(definition: Any) -> tuple[Factory, dict[str, Any]]:
+def compile(definition: Any) -> tuple[Factory, dict[str, Any]]:
     """``{blocks: [...]}`` 정의를 블럭 함수로 바꾼다."""
     if isinstance(definition, list):
         spec: dict[str, Any] = {"blocks": definition}
     elif isinstance(definition, Mapping):
         spec = dict(definition)
     else:
-        raise RegistryError("프리셋은 단계 목록이거나 {blocks: [...]} 사전이어야 합니다")
+        raise Error("프리셋은 단계 목록이거나 {blocks: [...]} 사전이어야 합니다")
     steps = spec.get("blocks")
     if not isinstance(steps, list) or not steps:
-        raise RegistryError("프리셋에 'blocks' 단계 목록이 필요합니다")
+        raise Error("프리셋에 'blocks' 단계 목록이 필요합니다")
 
-    def factory(ctx: BlockContext) -> list[dict[str, Any]]:
+    def factory(ctx: Context) -> list[dict[str, Any]]:
         counter = {"n": 0}
 
-        def next_id() -> str:
+        def next() -> str:
             counter["n"] += 1
             return ctx.id("" if counter["n"] == 1 else str(counter["n"]))
 
-        return _steps(steps, ctx, next_id)
+        return expand(steps, ctx, next)
 
     return factory, spec
 
 
-def _steps(steps: list[Any], ctx: BlockContext, next_id: Callable[[], str]) -> list[dict[str, Any]]:
+def expand(steps: list[Any], ctx: Context, next: Callable[[], str]) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for step in steps:
         if isinstance(step, str):
             step = {"type": step}
         if not isinstance(step, Mapping):
-            raise RegistryError("프리셋 단계는 문자열이거나 사전이어야 합니다")
+            raise Error("프리셋 단계는 문자열이거나 사전이어야 합니다")
         kind = str(step.get("type") or "text")
         if kind == "blocks":
-            out.extend(_steps(list(step.get("blocks") or []), ctx, next_id))
+            out.extend(expand(list(step.get("blocks") or []), ctx, next))
             continue
         if kind == "blank":
-            out.append(blocks.text_block(next_id(), "", align=step.get("align")))
+            out.append(blocks.words(next(), "", align=step.get("align")))
             continue
         if kind in ("text", "head"):
-            value = _text_of(step, ctx)
+            value = text(step, ctx)
             style = dict(step.get("style") or {})
             align = step.get("align")
             if kind == "head":
-                parts = blocks.with_head(
+                parts = blocks.lead(
                     [{"text": value, "style": style}] if value else [], ctx.heading["style"],
                     None,
                 )
-                out.append(blocks.text_block(next_id(), parts, align=align))
+                out.append(blocks.words(next(), parts, align=align))
             else:
                 parts = [{"text": value, "style": style}] if value else ""
-                out.append(blocks.text_block(next_id(), parts, align=align))
+                out.append(blocks.words(next(), parts, align=align))
             continue
         if kind == "quote":
-            block = blocks.create_block("quote", next_id(), step.get("layout") or step.get("pinned"))
-            value = _text_of(step, ctx)
-            align = step.get("align") or blocks.paragraph_align(block)
+            block = blocks.make("quote", next(), step.get("layout") or step.get("pinned"))
+            value = text(step, ctx)
+            align = step.get("align") or blocks.align(block)
             block["value"] = [blocks.paragraph(block["id"], value, align)]
             out.append(block)
             continue
         if kind == "table":
-            rows = step.get("rows", ctx.get(str(step.get("rows_from") or ""), None))
-            block = blocks.create_block("table", next_id())
+            rows = step.get("rows", ctx.get(str(step.get("rowsfrom") or ""), None))
+            block = blocks.make("table", next())
             if rows:
-                normalized = tables.normalize_rows(rows)
+                normalized = tables.normalize(rows)
                 if normalized:
                     block = tables.component(block["id"], normalized, header=step.get("header", True) is not False)
             out.append(block)
             continue
         if kind == "link":
-            block = blocks.create_block("link", next_id(), step.get("pinned"))
-            block["link"] = _format(str(step.get("url") or ctx.get("url") or ""), ctx)
-            block["title"] = _format(str(step.get("title") or ""), ctx)
-            block["description"] = _format(str(step.get("description") or ""), ctx)
+            block = blocks.make("link", next(), step.get("pinned"))
+            block["link"] = fill(str(step.get("url") or ctx.get("url") or ""), ctx)
+            block["title"] = fill(str(step.get("title") or ""), ctx)
+            block["description"] = fill(str(step.get("description") or ""), ctx)
             out.append(block)
             continue
         if kind == "image":
-            block = blocks.create_block("image", next_id(), step.get("pinned"))
+            block = blocks.make("image", next(), step.get("pinned"))
             src = str(step.get("src") or ctx.get("src") or "")
             if src:
-                block["src"] = _format(src, ctx)
+                block["src"] = fill(src, ctx)
             out.append(block)
             continue
         if kind == "hidden":
             src = str(step.get("src") or ctx.get("src") or "")
             if not src:
                 continue
-            block = blocks.create_block("hidden", next_id(), step.get("pinned"))
-            block["src"] = _format(src, ctx)
+            block = blocks.make("hidden", next(), step.get("pinned"))
+            block["src"] = fill(src, ctx)
             out.append(block)
             continue
         if kind == "dummy":
-            out.extend(blocks.dummy_blocks(next_id(), step.get("pinned")))
+            out.extend(blocks.dummy(next(), step.get("pinned")))
             continue
         if kind == "sticker":
-            block = blocks.create_block("sticker", next_id(), step.get("pinned"))
+            block = blocks.make("sticker", next(), step.get("pinned"))
             if step.get("pack"):
                 block["packCode"] = str(step["pack"])
             if step.get("seq") is not None:
                 block["seq"] = int(step["seq"])  # type: ignore[arg-type]
             block["thumbnail"] = {
                 **block.get("thumbnail", {}),
-                "src": blocks.sticker_url(block["packCode"], int(block["seq"])),
+                "src": blocks.sticker(block["packCode"], int(block["seq"])),
             }
             out.append(block)
             continue
         if kind == "hashtags":
-            block = blocks.create_block("hashtags", next_id())
+            block = blocks.make("hashtags", next())
             tags = ctx.get("hashtags") or []
             if tags:
-                block["value"] = [blocks.paragraph(block["id"], " ".join(_tags(tags)))]
+                block["value"] = [blocks.paragraph(block["id"], " ".join(hash(tags)))]
             out.append(block)
             continue
         if kind == "map":
             place = ctx.get("place") or {}
             pinned = str(step.get("pinned") or (place or {}).get("placeId") or "")
-            block = blocks.create_block("map", next_id(), pinned)
+            block = blocks.make("map", next(), pinned)
             if place:
-                block = blocks.map_component(block["id"], place)
+                block = blocks.map(block["id"], place)
             out.append(block)
             continue
         if kind == "line":
-            out.append(blocks.create_block("line", next_id(), step.get("layout") or step.get("pinned")))
+            out.append(blocks.make("line", next(), step.get("layout") or step.get("pinned")))
             continue
-        raise RegistryError(f"프리셋 단계에 모르는 type: '{kind}'")
+        raise Error(f"프리셋 단계에 모르는 type: '{kind}'")
     return out
 
 
-def _text_of(step: Mapping[str, Any], ctx: BlockContext) -> str:
+def text(step: Mapping[str, Any], ctx: Context) -> str:
     if "text" in step:
-        return _format(str(step.get("text") or ""), ctx)
+        return fill(str(step.get("text") or ""), ctx)
     key = str(step.get("from") or "text")
     value = ctx.get(key, "")
     if isinstance(value, (list, tuple)):
@@ -458,16 +458,16 @@ def _text_of(step: Mapping[str, Any], ctx: BlockContext) -> str:
     return str(value or "")
 
 
-def _format(template: str, ctx: BlockContext) -> str:
+def fill(template: str, ctx: Context) -> str:
     """``{title}`` · ``{url}`` 같은 자리를 콘텐츠 값으로 채운다. 없는 값은 빈 글자."""
     if not template:
         return ""
-    text = template.replace("{{", _ESCAPE).replace("}}", "}")
-    text = _FIELD.sub(lambda match: str(ctx.get(match.group(1), "") or ""), text)
-    return text.replace(_ESCAPE, "{")
+    text = template.replace("{{", ESCAPE).replace("}}", "}")
+    text = FIELD.sub(lambda match: str(ctx.get(match.group(1), "") or ""), text)
+    return text.replace(ESCAPE, "{")
 
 
-def _tags(tags: Any) -> list[str]:
+def hash(tags: Any) -> list[str]:
     out = []
     for raw in tags or []:
         tag = str(raw).strip().lstrip("#").strip()
@@ -476,7 +476,7 @@ def _tags(tags: Any) -> list[str]:
     return out
 
 
-def _read_definition(source: Mapping[str, Any] | str | Path) -> Any:
+def read(source: Mapping[str, Any] | str | Path) -> Any:
     if isinstance(source, Mapping):
         return source
     path = Path(source)
@@ -488,18 +488,18 @@ def _read_definition(source: Mapping[str, Any] | str | Path) -> Any:
     return json.loads(text)
 
 
-_default: BlockRegistry | None = None
+cached: Registry | None = None
 
 
-def default_registry() -> BlockRegistry:
+def default() -> Registry:
     """내장 블럭 + 프리셋이 든 기본 레지스트리(프로세스당 하나)."""
-    global _default
-    if _default is None:
-        _default = BlockRegistry.builtin()
-    return _default
+    global cached
+    if cached is None:
+        cached = Registry.builtin()
+    return cached
 
 
-def load_definitions(registry: BlockRegistry, paths: Iterable[str | Path], *, replace: bool = False) -> list[str]:
+def add(registry: Registry, paths: Iterable[str | Path], *, replace: bool = False) -> list[str]:
     """정의 파일 여럿을 한 레지스트리에 등록하고 등록된 이름을 돌려준다."""
     added: list[str] = []
     for path in paths:

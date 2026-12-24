@@ -8,11 +8,11 @@
 부르는 얇은 클라이언트다. 토큰은 ``token=`` 인자로 받고, 비우면
 ``PC_AGENT_TOKEN`` 환경변수를 본다 — 저장소에 적지 않는다.
 
-    from components.pc import PcAgent
+    from components.pc import Agent
 
-    pc = PcAgent(token="…")
+    pc = Agent(token="…")
     pc.health()["platform"]
-    pc.run_python("print('hello')")
+    pc.runpython("print('hello')")
 """
 
 from __future__ import annotations
@@ -26,51 +26,51 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from .. import config
-from ..errors import PC_AGENT_UNREACHABLE, ComponentError
+from ..errors import UNREACHABLE, Fault
 
-DEFAULT_BASE = config.DEFAULT_PC_URL
-TOKEN_ENV = config.ENV_PC_TOKEN
+BASE = config.URL
+ENV = config.TOKEN
 #: Cloudflare 가 파이썬 기본 UA 를 막는다(1010) — 브라우저 UA 를 붙인다.
-USER_AGENT = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+AGENT = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
               "(KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36")
 
 
-class PcAgentError(ComponentError):
+class Error(Fault):
     """PC 에이전트가 답하지 않거나 일을 거부했을 때."""
 
-    code = PC_AGENT_UNREACHABLE
-    exit_code = 1
+    code = UNREACHABLE
+    exitcode = 1
 
 
 @dataclass
-class PcAgent:
+class Agent:
     """PC 에이전트 하나 — 토큰은 환경변수에서도 읽는다."""
 
-    base_url: str | None = None
+    url: str | None = None
     token: str | None = field(default=None, repr=False)
     timeout: float = 120.0
-    user_agent: str = USER_AGENT
+    agent: str = AGENT
 
     def __post_init__(self) -> None:
-        self.token = config.pc_token(self.token) or None
+        self.token = config.token(self.token) or None
         if not self.token:
-            raise PcAgentError(f"PC 에이전트 토큰이 없습니다 — 인자나 환경변수 {TOKEN_ENV} 로 넘겨 주세요")
-        self.base_url = (self.base_url or DEFAULT_BASE).rstrip("/")
+            raise Error(f"PC 에이전트 토큰이 없습니다 — 인자나 환경변수 {ENV} 로 넘겨 주세요")
+        self.url = (self.url or BASE).rstrip("/")
 
     # -- 공통 --------------------------------------------------------------
-    def _headers(self, extra: Mapping[str, str] | None = None) -> dict[str, str]:
-        headers = {"Authorization": f"Bearer {self.token}", "User-Agent": self.user_agent}
+    def headers(self, extra: Mapping[str, str] | None = None) -> dict[str, str]:
+        headers = {"Authorization": f"Bearer {self.token}", "User-Agent": self.agent}
         if extra:
             headers.update(extra)
         return headers
 
-    def _call(self, path: str, payload: Any = None, *, query: Mapping[str, str] | None = None,
+    def call(self, path: str, payload: Any = None, *, query: Mapping[str, str] | None = None,
               method: str = "POST", raw: bytes | None = None,
-              content_type: str = "application/json", timeout: float | None = None) -> dict[str, Any]:
-        url = self.base_url + path
+              kind: str = "application/json", timeout: float | None = None) -> dict[str, Any]:
+        url = self.url + path
         if query:
             url += "?" + urllib.parse.urlencode(query)
-        headers = self._headers({"Content-Type": content_type} if (payload is not None or raw is not None) else None)
+        headers = self.headers({"Content-Type": kind} if (payload is not None or raw is not None) else None)
         data: bytes | None = None
         if raw is not None:
             data = raw
@@ -82,9 +82,9 @@ class PcAgent:
                 body = response.read()
         except urllib.error.HTTPError as error:
             detail = error.read()[:500].decode("utf-8", "replace")
-            raise PcAgentError(f"{path} → HTTP {error.code}: {detail}") from error
+            raise Error(f"{path} → HTTP {error.code}: {detail}") from error
         except urllib.error.URLError as error:
-            raise PcAgentError(f"{path} 에 닿지 못했습니다: {error.reason}") from error
+            raise Error(f"{path} 에 닿지 못했습니다: {error.reason}") from error
         if not body:
             return {}
         try:
@@ -94,48 +94,48 @@ class PcAgent:
 
     # -- 읽기 --------------------------------------------------------------
     def health(self) -> dict[str, Any]:
-        return self._call("/health", method="GET")
+        return self.call("/health", method="GET")
 
-    def list_dir(self, path: str = ".", depth: int = 1, limit: int = 500) -> list[dict[str, Any]]:
-        return list(self._call("/fs/list", {"path": path, "depth": depth, "limit": limit}).get("entries") or [])
+    def files(self, path: str = ".", depth: int = 1, limit: int = 500) -> list[dict[str, Any]]:
+        return list(self.call("/fs/list", {"path": path, "depth": depth, "limit": limit}).get("entries") or [])
 
-    def read_bytes(self, path: str) -> bytes:
+    def bytes(self, path: str) -> bytes:
         """파일 원본 바이트 — ``/fs/download`` 로 받는다(줄번호 없는 그대로)."""
-        url = self.base_url + "/fs/download?" + urllib.parse.urlencode({"path": path})
-        request = urllib.request.Request(url, headers=self._headers(), method="GET")
+        url = self.url + "/fs/download?" + urllib.parse.urlencode({"path": path})
+        request = urllib.request.Request(url, headers=self.headers(), method="GET")
         try:
             with urllib.request.urlopen(request, timeout=max(self.timeout, 120)) as response:
                 return response.read()
         except urllib.error.HTTPError as error:
             detail = error.read()[:300].decode("utf-8", "replace")
-            raise PcAgentError(f"{path} 내려받기 실패: HTTP {error.code} {detail}") from error
+            raise Error(f"{path} 내려받기 실패: HTTP {error.code} {detail}") from error
         except urllib.error.URLError as error:
-            raise PcAgentError(f"{path} 내려받기 실패: {error.reason}") from error
+            raise Error(f"{path} 내려받기 실패: {error.reason}") from error
 
-    def read_text(self, path: str, offset: int = 1, limit: int = 2000) -> str:
+    def text(self, path: str, offset: int = 1, limit: int = 2000) -> str:
         """텍스트 파일 그대로 — ``/fs/read`` 는 줄번호를 붙여 주므로 download 를 쓴다."""
-        data = self.read_bytes(path)
+        data = self.bytes(path)
         return data.decode("utf-8-sig", "replace")
 
     def download(self, remote: str, local: str | Path) -> Path:
-        data = self.read_bytes(remote)
+        data = self.bytes(remote)
         target = Path(local)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
         return target
 
     # -- 쓰기 --------------------------------------------------------------
-    def write_text(self, path: str, content: str) -> dict[str, Any]:
-        return self._call("/fs/write", {"path": path, "content": content, "create_dirs": True})
+    def write(self, path: str, content: str) -> dict[str, Any]:
+        return self.call("/fs/write", {"path": path, "content": content, "create_dirs": True})
 
     def upload(self, local: str | Path, remote: str) -> dict[str, Any]:
         data = Path(local).read_bytes()
-        return self._call("/fs/upload", raw=data, query={"path": remote},
-                          content_type="application/octet-stream", timeout=max(self.timeout, 180))
+        return self.call("/fs/upload", raw=data, query={"path": remote},
+                          kind="application/octet-stream", timeout=max(self.timeout, 180))
 
-    def upload_bytes(self, data: bytes, remote: str) -> dict[str, Any]:
-        return self._call("/fs/upload", raw=data, query={"path": remote},
-                          content_type="application/octet-stream", timeout=max(self.timeout, 180))
+    def send(self, data: bytes, remote: str) -> dict[str, Any]:
+        return self.call("/fs/upload", raw=data, query={"path": remote},
+                          kind="application/octet-stream", timeout=max(self.timeout, 180))
 
     # -- 실행 --------------------------------------------------------------
     def exec(self, *, command: str | None = None, script: str | None = None,
@@ -151,29 +151,29 @@ class PcAgent:
             payload["cwd"] = cwd
         if env:
             payload["env"] = dict(env)
-        result = self._call("/exec", payload, timeout=max(self.timeout, timeout + 30))
+        result = self.call("/exec", payload, timeout=max(self.timeout, timeout + 30))
         return result
 
-    def run_python(self, script: str, *, cwd: str | None = None, timeout: float = 300,
+    def python(self, script: str, *, cwd: str | None = None, timeout: float = 300,
                    env: Mapping[str, str] | None = None) -> dict[str, Any]:
         return self.exec(script=script, language="python", cwd=cwd, timeout=timeout, env=env)
 
-    def run_file(self, python: str, script_path: str, *, args: str = "", cwd: str | None = None,
+    def file(self, python: str, file: str, *, args: str = "", cwd: str | None = None,
                  timeout: float = 300, env: Mapping[str, str] | None = None) -> dict[str, Any]:
         """특정 인터프리터(PC 의 venv)로 스크립트 파일을 돌린다."""
-        command = f'"{python}" "{script_path}"'
+        command = f'"{python}" "{file}"'
         if args:
             command += " " + args
         return self.exec(command=command, cwd=cwd, timeout=timeout, env=env)
 
     # -- HTTP 대행(한국 IP) -------------------------------------------------
-    def http_get(self, url: str, *, timeout: float = 30) -> dict[str, Any]:
-        return self._call("/http", {"method": "GET", "url": url, "timeout": timeout},
+    def http(self, url: str, *, timeout: float = 30) -> dict[str, Any]:
+        return self.call("/http", {"method": "GET", "url": url, "timeout": timeout},
                           timeout=max(self.timeout, timeout + 15))
 
-    def outbound_ip(self) -> dict[str, Any]:
+    def ip(self) -> dict[str, Any]:
         """PC 가 나가는 공인 IP — 한국 통신사 대역인지 확인용."""
-        data = self.http_get("https://ipinfo.io/json")
+        data = self.http("https://ipinfo.io/json")
         text = data.get("text") or ""
         try:
             return json.loads(text)

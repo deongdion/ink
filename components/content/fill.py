@@ -1,7 +1,6 @@
 """채우기 — 템플릿(빈 문서)에 콘텐츠를 넣어 완성된 SE 문서를 만든다.
 
-네이버 스마트에디터 ONE 실측 구현의 ``document_from_template`` 과
-``apply_generated`` 를 그대로 옮긴 것이다. 규칙은 하나다 — **블럭 순서·id·정렬은
+네이버 스마트에디터 ONE 실측 구현을 그대로 옮긴 것이다. 규칙은 하나다 — **블럭 순서·id·정렬은
 그대로 두고 내용만 바꾼다.** 그래야 편집기에서 열었을 때 블럭 하나하나가 그대로
 잡히고, 블럭을 지우거나 옮길 수 있다.
 
@@ -9,7 +8,7 @@
 
     title: "글 제목"
     texts: ["첫 칸 본문", "둘째 칸 본문"]      # text / text(head) / text(section) 순서대로
-    quotes: [{text: "인용", style: "default_center"}]
+    quotes: [{text: "인용", style: "defaultcenter"}]
     tables: [[["항목", "값"], ["무게", "1kg"]]]
     links: [{url: "https://..."}]               # 링크 카드
     inlineLinks: [{text: "예약하기", url: "https://...", at: "tail"}]
@@ -36,35 +35,35 @@ from typing import Any, Iterable, Mapping
 from urllib.parse import urlparse
 
 from . import blocks, tables
-from ..ids import IdSerial
-from .registry import BlockContext, BlockRegistry, default_registry
-from .templates import BlockSpec, Template, merge_styles
+from ..ids import Serial
+from .registry import Context, Registry, default
+from .templates import Spec, Template, merge
 from .theme import Theme
 
 #: '상단' 링크가 앉는 텍스트 칸 번호 — 몇 칸 읽은 뒤.
-HEAD_SKIP = 1
+SKIP = 1
 
 
 @dataclass
 class Layout:
-    """템플릿이 만든 빈 문서 + 블럭 지도. ``document, slot_by_id = layout`` 로도 받는다."""
+    """템플릿이 만든 빈 문서 + 블럭 지도. ``document, slotbyid = layout`` 로도 받는다."""
 
     document: dict[str, Any]
-    slot_by_id: dict[str, str]
+    index: dict[str, str]
     groups: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     def __iter__(self):
         yield self.document
-        yield self.slot_by_id
+        yield self.index
 
 
 @dataclass
-class FillResult:
+class Result:
     """채운 결과."""
 
     document: dict[str, Any]
-    slot_by_id: dict[str, str]
-    samples_by_id: dict[str, list[str]] = field(default_factory=dict)
+    index: dict[str, str]
+    samples: dict[str, list[str]] = field(default_factory=dict)
     unfilled: list[dict[str, str]] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
 
@@ -74,7 +73,7 @@ class FillResult:
         return not self.unfilled
 
 
-def head_index(count: int, skip: int = HEAD_SKIP) -> int:
+def spot(count: int, skip: int = SKIP) -> int:
     """'상단' 링크가 앉는 텍스트 칸 번호 — 가운데보다 앞이어야 셋의 앞뒤가 뒤집히지 않는다."""
     return max(0, min(skip, count // 2 - 1))
 
@@ -84,88 +83,88 @@ def head_index(count: int, skip: int = HEAD_SKIP) -> int:
 # ---------------------------------------------------------------------------
 
 
-def document_from_template(
+def blank(
     template: Template | Mapping[str, Any] | str,
     *,
-    image_slots: int = 0,
-    drop_links: bool = False,
-    registry: BlockRegistry | None = None,
+    slots: int = 0,
+    strip: bool = False,
+    registry: Registry | None = None,
     theme: Theme | None = None,
 ) -> Layout:
     """템플릿 → 빈 문서 + 슬롯 표. 제목은 항상 맨 앞에 있다."""
     item = Template.load(template)
-    registry = registry or default_registry()
+    registry = registry or default()
     theme = theme or Theme.default()
-    style = merge_styles(theme.text_style, item.text_style)
+    style = merge(theme.sheet, item.sheet)
 
     specs = list(item.blocks)
-    if drop_links:
+    if strip:
         specs = [spec for spec in specs if spec.type != "link"]
-    specs = _fit_image_specs(specs, image_slots)
+    specs = fit(specs, slots)
 
-    serial = IdSerial()
-    slot_by_id: dict[str, str] = {}
+    serial = Serial()
+    index: dict[str, str] = {}
     groups: dict[str, dict[str, Any]] = {}
     made: list[dict[str, Any]] = []
 
-    for index, spec in enumerate(specs):
+    for number, spec in enumerate(specs):
         slot = spec.type
         pinned = theme.pinned(slot, spec.pinned)
-        block_id = serial(slot)
+        slug = serial(slot)
 
-        if registry.is_custom(slot):
-            ctx = BlockContext(block_id=block_id, pinned=pinned, content={}, text_style=style, index=index)
+        if registry.custom(slot):
+            ctx = Context(slug=slug, pinned=pinned, content={}, sheet=style, index=number)
             components = registry.create(slot, ctx)
             ids = []
             for component in components:
                 ids.append(component["id"])
-                slot_by_id[component["id"]] = slot
+                index[component["id"]] = slot
             groups[ids[0]] = {"name": slot, "pinned": pinned, "ids": ids}
             made.extend(components)
             continue
 
         if slot == "dummy":
-            pieces = blocks.dummy_blocks(block_id, pinned)
+            pieces = blocks.dummy(slug, pinned)
             for piece in pieces:
-                slot_by_id[piece["id"]] = "dummy"
+                index[piece["id"]] = "dummy"
             made.extend(pieces)
             continue
 
-        component = blocks.create_block(slot, block_id, pinned)
+        component = blocks.make(slot, slug, pinned)
         if slot in ("text", "hashtags", "newline") and spec.text is not None:
-            component["value"] = blocks.paragraphs_from_parts(block_id, spec.text)
+            component["value"] = blocks.parts(slug, spec.text)
         if slot == "link" and spec.url:
             component["link"] = spec.url
-            component["domain"] = _host_of(spec.url)
+            component["domain"] = host(spec.url)
         if slot == "table" and spec.rows:
-            normalized = tables.normalize_rows(spec.rows)
+            normalized = tables.normalize(spec.rows)
             if normalized:
                 component = tables.component(
-                    block_id,
+                    slug,
                     normalized,
-                    header_bg=theme.table_header_bg,
-                    header_color=theme.table_header_color,
-                    cell_color=theme.table_cell_color,
+                    shade=theme.bar,
+                    head=theme.header,
+                    body=theme.cell,
                 )
         if slot == "map" and pinned:
             component["placeId"] = pinned
-        slot_by_id[block_id] = blocks.HEAD_TEXT if pinned == blocks.HEAD_PIN else (
-            blocks.SECTION_TEXT if pinned == blocks.SECTION_PIN else slot
+        index[slug] = blocks.HEADING if pinned == blocks.HEAD else (
+            blocks.TITLE if pinned == blocks.SECTION else slot
         )
         made.append(component)
 
-    title_id = serial("title")
+    first = serial("title")
     document = {
         "version": "2.10.2",
         "theme": "default",
         "language": "ko-KR",
         "id": serial("doc"),
-        "components": [blocks.title_block(title_id, item.title), *made],
+        "components": [blocks.title(first, item.title), *made],
     }
-    return Layout(document=document, slot_by_id=slot_by_id, groups=groups)
+    return Layout(document=document, index=index, groups=groups)
 
 
-def _fit_image_specs(specs: list[BlockSpec], want: int) -> list[BlockSpec]:
+def fit(specs: list[Spec], want: int) -> list[Spec]:
     """이미지 자리를 정확히 ``want`` 개로 맞춘다. 0 이면 손대지 않는다.
 
     많으면 고르게 솎고, 모자라면 **텍스트 자리 뒤**에 고르게 끼운다 — 앞에서
@@ -212,10 +211,10 @@ def _fit_image_specs(specs: list[BlockSpec], want: int) -> list[BlockSpec]:
         per[spots[-1]] = per.get(spots[-1], 0) + 1
         assigned += 1
 
-    out: list[BlockSpec] = []
+    out: list[Spec] = []
     for i, spec in enumerate(specs):
         out.append(spec)
-        out.extend([BlockSpec(type="image")] * per.get(i, 0))
+        out.extend([Spec(type="image")] * per.get(i, 0))
     return out
 
 
@@ -225,14 +224,14 @@ def _fit_image_specs(specs: list[BlockSpec], want: int) -> list[BlockSpec]:
 
 
 @dataclass
-class _ContentState:
-    """채우는 동안 오가는 값 — apply_content 를 작은 단계들로 나누려고 모은 것."""
+class State:
+    """채우는 동안 오가는 값 — applycontent 를 작은 단계들로 나누려고 모은 것."""
 
     document: dict[str, Any]
-    slot_by_id: Mapping[str, str]
+    index: Mapping[str, str]
     content: dict[str, Any]
     theme: Theme
-    registry: BlockRegistry
+    registry: Registry
     groups: Mapping[str, Mapping[str, Any]]
     style: dict[str, Any]
     images: list[list[Mapping[str, Any]]]
@@ -242,47 +241,47 @@ class _ContentState:
     marks: Any
     texts: list[Any]
     quotes: list[Any]
-    made_tables: list[Any]
-    tables_after: dict[int, list[list[list[str]]]]
-    links_by_block: dict[str, list[Mapping[str, Any]]]
+    made: list[Any]
+    after: dict[int, list[list[list[str]]]]
+    anchors: dict[str, list[Mapping[str, Any]]]
     stickers: list[Any]
     links: list[Any]
-    fixed_images: dict[str, list[dict[str, Any]]]
+    fixed: dict[str, list[dict[str, Any]]]
     places: Mapping[str, Any]
-    map_inputs: list[Any]
-    samples_by_id: dict[str, list[str]]
+    maps: list[Any]
+    samples: dict[str, list[str]]
     unfilled: list[dict[str, str]]
     components: list[dict[str, Any]]
     skip: set[str] = field(default_factory=set)
-    text_no: int = 0
-    head_no: int = 0
-    image_index: int = 0
-    custom_count: int = 0
+    text: int = 0
+    count: int = 0
+    at: int = 0
+    custom: int = 0
 
 
-def normalize_content(
+def normalize(
     document: dict[str, Any],
-    slot_by_id: Mapping[str, str],
+    index: Mapping[str, str],
     content: Mapping[str, Any],
     *,
     images: Any = None,
     theme: Theme | None = None,
-    text_style: Mapping[str, Any] | None = None,
+    sheet: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """콘텐츠 입력을 한 번 정리한다 — 표 분리, 사진 정규화, 링크 자리 배치."""
     theme = theme or Theme.default()
-    style = merge_styles(theme.text_style, text_style, content.get("textStyle"))
-    prepared = _prepare_content(content)
-    normalized_images = _normalize_images(images if images is not None else prepared.get("images"))
-    tables_after: dict[int, list[list[list[str]]]] = {}
-    for item in prepared.get("inlineTables") or []:
+    style = merge(theme.sheet, sheet, content.get("textStyle"))
+    prepared = prepare(content)
+    shots = collect(images if images is not None else prepared.get("images"))
+    after: dict[int, list[list[list[str]]]] = {}
+    for item in prepared.get("grids") or []:
         if isinstance(item, Mapping) and isinstance(item.get("after"), int):
-            rows = tables.normalize_rows(item.get("rows"))
+            rows = tables.normalize(item.get("rows"))
             if rows:
-                tables_after.setdefault(int(item["after"]), []).append(rows)
-    inline_links = [
+                after.setdefault(int(item["after"]), []).append(rows)
+    links = [
         item
-        for item in prepared.get("inlineLinks") or []
+        for item in prepared.get("anchors") or []
         if isinstance(item, Mapping)
         and str(item.get("text") or "").strip()
         and (
@@ -290,69 +289,69 @@ def normalize_content(
             or (item.get("display") == "box" and isinstance(item.get("box"), Mapping) and item["box"].get("lines"))
         )
     ]
-    text_ids = [
+    ids = [
         component.get("id", "")
         for component in document.get("components") or []
         if component.get("@ctype") == "text"
-        and slot_by_id.get(component.get("id", "")) in (blocks.HEAD_TEXT, blocks.SECTION_TEXT, "text")
+        and index.get(component.get("id", "")) in (blocks.HEADING, blocks.TITLE, "text")
     ]
     return {
         "content": prepared,
         "style": style,
-        "images": normalized_images,
-        "tables_after": tables_after,
-        "links_by_block": place_inline_links(text_ids, inline_links),
-        "heads": blocks.head_style(style),
-        "sections": blocks.section_style(style),
-        "accent": blocks.accent_size(style),
-        "marks": theme.note_marks,
+        "images": shots,
+        "tablesafter": after,
+        "linksbyblock": attach(ids, links),
+        "heads": blocks.head(style),
+        "sections": blocks.section(style),
+        "accent": blocks.accent(style),
+        "marks": theme.marks,
         "texts": list(prepared.get("texts") or []),
         "quotes": list(prepared.get("quotes") or []),
-        "made_tables": [
-            tables.normalize_rows(item.get("rows") if isinstance(item, Mapping) else item)
+        "madetables": [
+            tables.normalize(item.get("rows") if isinstance(item, Mapping) else item)
             for item in prepared.get("tables") or []
         ],
         "stickers": list(prepared.get("stickers") or []),
         "links": list(prepared.get("links") or []),
-        "fixed_images": {
+        "fixedimages": {
             "hidden": [
                 item if isinstance(item, Mapping) else {"src": str(item)}
-                for item in prepared.get("hiddenImages") or []
+                for item in prepared.get("hidden") or []
                 if item
             ],
             "dummy": [
                 item if isinstance(item, Mapping) else {"src": str(item)}
-                for item in prepared.get("dummyImages") or []
+                for item in prepared.get("dummy") or []
                 if item
             ],
         },
         "places": prepared.get("places") or {},
-        "map_inputs": [
+        "mapinputs": [
             place
-            for place in prepared.get("mapPlaces") or []
+            for place in prepared.get("maps") or []
             if isinstance(place, Mapping) and place.get("placeId")
         ],
     }
 
 
-def _make_state(
+def begin(
     document: dict[str, Any],
-    slot_by_id: Mapping[str, str],
+    index: Mapping[str, str],
     content: Mapping[str, Any],
     *,
     images: Any,
     theme: Theme | None,
-    registry: BlockRegistry | None,
+    registry: Registry | None,
     groups: Mapping[str, Mapping[str, Any]] | None,
-    text_style: Mapping[str, Any] | None,
-) -> _ContentState:
-    prepared = normalize_content(document, slot_by_id, content, images=images, theme=theme, text_style=text_style)
-    return _ContentState(
+    sheet: Mapping[str, Any] | None,
+) -> State:
+    prepared = normalize(document, index, content, images=images, theme=theme, sheet=sheet)
+    return State(
         document=document,
-        slot_by_id=slot_by_id,
+        index=index,
         content=prepared["content"],
         theme=theme or Theme.default(),
-        registry=registry or default_registry(),
+        registry=registry or default(),
         groups=groups or {},
         style=prepared["style"],
         images=prepared["images"],
@@ -362,124 +361,124 @@ def _make_state(
         marks=prepared["marks"],
         texts=prepared["texts"],
         quotes=prepared["quotes"],
-        made_tables=prepared["made_tables"],
-        tables_after=prepared["tables_after"],
-        links_by_block=prepared["links_by_block"],
+        made=prepared["madetables"],
+        after=prepared["tablesafter"],
+        anchors=prepared["linksbyblock"],
         stickers=prepared["stickers"],
         links=prepared["links"],
-        fixed_images=prepared["fixed_images"],
+        fixed=prepared["fixedimages"],
         places=prepared["places"],
-        map_inputs=prepared["map_inputs"],
-        samples_by_id={},
+        maps=prepared["mapinputs"],
+        samples={},
         unfilled=[],
         components=[],
     )
 
 
-def _apply_group(state: _ContentState, component: Mapping[str, Any], group: Mapping[str, Any]) -> list[dict[str, Any]]:
+def group(state: State, component: Mapping[str, Any], group: Mapping[str, Any]) -> list[dict[str, Any]]:
     """커스텀 블럭 묶음 — 묶음 정의로 다시 만든다."""
-    block_id = str(component.get("id", ""))
-    state.custom_count += 1
-    ctx = BlockContext(
-        block_id=block_id,
+    slug = str(component.get("id", ""))
+    state.custom += 1
+    ctx = Context(
+        slug=slug,
         pinned=group.get("pinned"),
         content=state.content,
-        text_style=state.style,
-        index=state.custom_count,
+        sheet=state.style,
+        index=state.custom,
     )
     made = state.registry.create(str(group.get("name")), ctx)
     state.skip.update(group.get("ids", [])[1:])
     return list(made)
 
 
-def _apply_title(state: _ContentState, component: dict[str, Any]) -> list[dict[str, Any]]:
-    block_id = component.get("id", "")
+def title(state: State, component: dict[str, Any]) -> list[dict[str, Any]]:
+    slug = component.get("id", "")
     if state.content.get("title"):
-        component = {**component, "title": [blocks.paragraph(block_id, str(state.content["title"]))]}
+        component = {**component, "title": [blocks.paragraph(slug, str(state.content["title"]))]}
     return [component]
 
 
-def _apply_hashtags(state: _ContentState, component: dict[str, Any]) -> list[dict[str, Any]]:
-    block_id = component.get("id", "")
-    tags = _hashtags(state.content)
+def tags(state: State, component: dict[str, Any]) -> list[dict[str, Any]]:
+    slug = component.get("id", "")
+    tags = hashtag(state.content)
     if tags:
-        component = {**component, "value": [blocks.paragraph(block_id, " ".join(tags))]}
+        component = {**component, "value": [blocks.paragraph(slug, " ".join(tags))]}
     return [component]
 
 
-def _apply_text(state: _ContentState, component: dict[str, Any], slot: str) -> list[dict[str, Any]]:
+def text(state: State, component: dict[str, Any], slot: str) -> list[dict[str, Any]]:
     """본문 칸 — 글·링크·표를 채운다. 내용이 없으면 빈 블럭으로 남기고 기록한다."""
-    block_id = component.get("id", "")
-    extra = state.links_by_block.get(block_id) or []
+    slug = component.get("id", "")
+    extra = state.anchors.get(slug) or []
     if not (state.texts or extra):
-        state.unfilled.append({"id": block_id, "slot": str(slot), "reason": "본문이 없습니다"})
-        state.text_no += 1
+        state.unfilled.append({"id": slug, "slot": str(slot), "reason": "본문이 없습니다"})
+        state.text += 1
         return [component]
     parts = state.texts.pop(0) if state.texts else None
-    if parts is not None and slot in (blocks.HEAD_TEXT, blocks.SECTION_TEXT):
-        state.head_no += 1
-        shape = state.heads if slot == blocks.HEAD_TEXT else state.sections
-        parts = blocks.with_head(parts, shape["style"], state.head_no if shape.get("number") else None)
+    if parts is not None and slot in (blocks.HEADING, blocks.TITLE):
+        state.count += 1
+        shape = state.heads if slot == blocks.HEADING else state.sections
+        parts = blocks.lead(parts, shape["style"], state.count if shape.get("number") else None)
     value = (
-        blocks.paragraphs_from_parts(block_id, parts)
+        blocks.parts(slug, parts)
         if parts is not None
         else list(component.get("value") or [])
     )
-    made = _text_with_links(component, block_id, value, extra, state.accent, state.marks)
-    for number, rows in enumerate(state.tables_after.get(state.text_no, [])):
+    made = inline(component, slug, value, extra, state.accent, state.marks)
+    for number, rows in enumerate(state.after.get(state.text, [])):
         made.append(
             tables.component(
-                f"{block_id}-tbl{number}",
+                f"{slug}-tbl{number}",
                 rows,
-                header_bg=state.theme.table_header_bg,
-                header_color=state.theme.table_header_color,
-                cell_color=state.theme.table_cell_color,
+                shade=state.theme.bar,
+                head=state.theme.header,
+                body=state.theme.cell,
             )
         )
-    state.text_no += 1
+    state.text += 1
     return made
 
 
-def _apply_table(state: _ContentState, component: dict[str, Any]) -> list[dict[str, Any]]:
-    if state.made_tables:
-        rows = state.made_tables.pop(0)
+def table(state: State, component: dict[str, Any]) -> list[dict[str, Any]]:
+    if state.made:
+        rows = state.made.pop(0)
         if rows:
             return [
                 tables.component(
                     component.get("id", ""),
                     rows,
-                    header_bg=state.theme.table_header_bg,
-                    header_color=state.theme.table_header_color,
-                    cell_color=state.theme.table_cell_color,
+                    shade=state.theme.bar,
+                    head=state.theme.header,
+                    body=state.theme.cell,
                 )
             ]
     state.unfilled.append({"id": component.get("id", ""), "slot": "table", "reason": "표가 없어 블럭을 뺐습니다"})
     return []
 
 
-def _apply_quote(state: _ContentState, component: dict[str, Any]) -> list[dict[str, Any]]:
-    block_id = component.get("id", "")
+def quote(state: State, component: dict[str, Any]) -> list[dict[str, Any]]:
+    slug = component.get("id", "")
     if not state.quotes:
-        state.unfilled.append({"id": block_id, "slot": "quote", "reason": "인용구가 비었습니다"})
+        state.unfilled.append({"id": slug, "slot": "quote", "reason": "인용구가 비었습니다"})
         return [component]
     quote = state.quotes.pop(0)
     if not isinstance(quote, Mapping):
         quote = {"text": str(quote)}
     made = {
         **component,
-        "layout": blocks.split_align(quote.get("style"))[0] or component.get("layout"),
+        "layout": blocks.split(quote.get("style"))[0] or component.get("layout"),
         "value": [
             blocks.paragraph(
-                block_id,
+                slug,
                 str(quote.get("text") or ""),
-                blocks.paragraph_align(component),
+                blocks.align(component),
             )
         ],
     }
     return [made]
 
 
-def _apply_sticker(state: _ContentState, component: dict[str, Any]) -> list[dict[str, Any]]:
+def sticker(state: State, component: dict[str, Any]) -> list[dict[str, Any]]:
     if not state.stickers:
         state.unfilled.append({"id": component.get("id", ""), "slot": "sticker", "reason": "스티커가 없습니다"})
         return [component]
@@ -489,12 +488,12 @@ def _apply_sticker(state: _ContentState, component: dict[str, Any]) -> list[dict
         **component,
         "packCode": pack,
         "seq": seq,
-        "thumbnail": {**component["thumbnail"], "src": blocks.sticker_url(pack, seq)},
+        "thumbnail": {**component["thumbnail"], "src": blocks.sticker(pack, seq)},
     }
     return [made]
 
 
-def _apply_link(state: _ContentState, component: dict[str, Any]) -> list[dict[str, Any]]:
+def link(state: State, component: dict[str, Any]) -> list[dict[str, Any]]:
     if not state.links:
         state.unfilled.append({"id": component.get("id", ""), "slot": "link", "reason": "링크가 없습니다"})
         return [component]
@@ -504,26 +503,26 @@ def _apply_link(state: _ContentState, component: dict[str, Any]) -> list[dict[st
         **component,
         "layout": link.get("layout") or component.get("layout"),
         "link": url,
-        "domain": _host_of(url),
+        "domain": host(url),
         "title": str(link.get("title") or component.get("title") or ""),
         "description": str(link.get("description") or component.get("description") or ""),
     }
     return [made]
 
 
-def _apply_fixed_image(state: _ContentState, component: dict[str, Any], slot: str) -> list[dict[str, Any]]:
-    block_id = component.get("id", "")
-    queue = state.fixed_images[slot]
+def fixed(state: State, component: dict[str, Any], slot: str) -> list[dict[str, Any]]:
+    slug = component.get("id", "")
+    queue = state.fixed[slot]
     if not queue:
-        state.unfilled.append({"id": block_id, "slot": str(slot), "reason": f"{slot} 사진이 없어 뺐습니다"})
+        state.unfilled.append({"id": slug, "slot": str(slot), "reason": f"{slot} 사진이 없어 뺐습니다"})
         return []
     item = queue.pop(0)
     made = {**component, "src": str(item.get("src") or "")}
     if slot == "dummy":
         made = {
             **made,
-            "width": int(item.get("width") or blocks.DUMMY_SIZE),
-            "height": int(item.get("height") or blocks.DUMMY_SIZE),
+            "width": int(item.get("width") or blocks.SQUARE),
+            "height": int(item.get("height") or blocks.SQUARE),
         }
         return [made]
     made = {
@@ -535,47 +534,47 @@ def _apply_fixed_image(state: _ContentState, component: dict[str, Any], slot: st
     return [made]
 
 
-def _apply_map(state: _ContentState, component: dict[str, Any]) -> list[dict[str, Any]]:
-    block_id = component.get("id", "")
-    pinned_id = str(component.get("placeId") or "")
-    if pinned_id:
-        place = state.places.get(pinned_id)
-    elif state.map_inputs:
-        place = state.map_inputs.pop(0)
+def map(state: State, component: dict[str, Any]) -> list[dict[str, Any]]:
+    slug = component.get("id", "")
+    pin = str(component.get("placeId") or "")
+    if pin:
+        place = state.places.get(pin)
+    elif state.maps:
+        place = state.maps.pop(0)
     elif len(state.places) == 1:
         place = next(iter(state.places.values()))
     else:
         place = None
     if not place:
-        state.unfilled.append({"id": block_id, "slot": "map", "reason": "장소를 몰라 지도 블럭을 뺐습니다"})
+        state.unfilled.append({"id": slug, "slot": "map", "reason": "장소를 몰라 지도 블럭을 뺐습니다"})
         return []
-    return [blocks.map_component(block_id, place)]
+    return [blocks.map(slug, place)]
 
 
-def _apply_image(state: _ContentState, component: dict[str, Any], hook: str | None, cover: int) -> list[dict[str, Any]]:
-    block_id = component.get("id", "")
-    slot_samples = [
+def image(state: State, component: dict[str, Any], hook: str | None, cover: int) -> list[dict[str, Any]]:
+    slug = component.get("id", "")
+    pics = [
         str(sample.get("url"))
-        for sample in (state.images[state.image_index] if state.image_index < len(state.images) else [])
+        for sample in (state.images[state.at] if state.at < len(state.images) else [])
         if isinstance(sample, Mapping) and sample.get("url")
     ]
-    state.image_index += 1
-    if not slot_samples:
-        state.unfilled.append({"id": block_id, "slot": "image", "reason": "사진이 없습니다"})
+    state.at += 1
+    if not pics:
+        state.unfilled.append({"id": slug, "slot": "image", "reason": "사진이 없습니다"})
         return [component]
-    state.samples_by_id[block_id] = slot_samples
-    made = {**component, "src": slot_samples[0]}
-    if state.image_index == cover + 1 and (hook or "").strip():
+    state.samples[slug] = pics
+    made = {**component, "src": pics[0]}
+    if state.at == cover + 1 and (hook or "").strip():
         made["overlay"] = {
-            **blocks.DEFAULT_OVERLAY,
+            **blocks.OVERLAY,
             "text": hook.strip(),
-            "source": slot_samples[0],
+            "source": pics[0],
         }
     return [made]
 
 
-def _apply_component(
-    state: _ContentState,
+def apply(
+    state: State,
     component: dict[str, Any],
     *,
     hook: str | None,
@@ -583,74 +582,74 @@ def _apply_component(
 ) -> list[dict[str, Any]]:
     """블럭 하나를 알맞은 처리로 넘긴다."""
     ctype = component.get("@ctype")
-    block_id = component.get("id", "")
-    slot = state.slot_by_id.get(block_id)
+    slug = component.get("id", "")
+    slot = state.index.get(slug)
 
-    if block_id in state.groups:
-        return _apply_group(state, component, state.groups[block_id])
+    if slug in state.groups:
+        return group(state, component, state.groups[slug])
     if ctype == "documentTitle":
-        return _apply_title(state, component)
-    if slot == "hashtags" and state.content.get("hashtagsAnywhere"):
+        return title(state, component)
+    if slot == "hashtags" and state.content.get("anywhere"):
         return []
     if slot == "hashtags" and ctype == "text":
-        return _apply_hashtags(state, component)
-    if slot in ("text", blocks.HEAD_TEXT, blocks.SECTION_TEXT) and ctype == "text":
-        return _apply_text(state, component, str(slot))
+        return tags(state, component)
+    if slot in ("text", blocks.HEADING, blocks.TITLE) and ctype == "text":
+        return text(state, component, str(slot))
     if slot == "newline" and ctype == "text":
         return [component]
     if slot == "table" and ctype == "table":
-        return _apply_table(state, component)
+        return table(state, component)
     if slot == "quote" and ctype == "quotation":
-        return _apply_quote(state, component)
+        return quote(state, component)
     if slot == "sticker" and ctype == "sticker":
-        return _apply_sticker(state, component)
+        return sticker(state, component)
     if slot == "link" and ctype == "oglink":
-        return _apply_link(state, component)
-    if slot in blocks.FIXED_IMAGE_SLOTS and ctype == "image":
-        return _apply_fixed_image(state, component, str(slot))
+        return link(state, component)
+    if slot in blocks.FIXED and ctype == "image":
+        return fixed(state, component, str(slot))
     if slot == "map" and ctype == "placesMap":
-        return _apply_map(state, component)
+        return map(state, component)
     if slot == "image" and ctype == "image":
-        return _apply_image(state, component, hook, cover)
+        return image(state, component, hook, cover)
     return [component]
 
 
-def apply_content(
+def paint(
     document: dict[str, Any],
-    slot_by_id: Mapping[str, str],
+    index: Mapping[str, str],
     content: Mapping[str, Any],
     *,
     images: Iterable[Iterable[Mapping[str, Any]]] | None = None,
     hook: str | None = None,
     cover: int = 0,
     theme: Theme | None = None,
-    registry: BlockRegistry | None = None,
+    registry: Registry | None = None,
     groups: Mapping[str, Mapping[str, Any]] | None = None,
-    text_style: Mapping[str, Any] | None = None,
+    sheet: Mapping[str, Any] | None = None,
 ) -> tuple[dict[str, Any], dict[str, list[str]], list[dict[str, str]]]:
     """생성 결과를 문서에 채운다 → ``(문서, 블럭별 사진 후보, 빈 자리)``."""
-    state = _make_state(
+    state = begin(
         document,
-        slot_by_id,
+        index,
         content,
         images=images,
         theme=theme,
         registry=registry,
         groups=groups,
-        text_style=text_style,
+        sheet=sheet,
     )
     for component in document.get("components") or []:
-        block_id = component.get("id", "")
-        if block_id in state.skip:
+        slug = component.get("id", "")
+        if slug in state.skip:
             continue
-        state.components.extend(_apply_component(state, component, hook=hook, cover=cover))
+        state.components.extend(apply(state, component, hook=hook, cover=cover))
 
-    if state.content.get("hashtagsAnywhere"):
-        tags = _hashtags(state.content)
+    if state.content.get("anywhere"):
+        tags = hashtag(state.content)
         if tags:
-            state.components.append(_hashtag_block(" ".join(tags)))
+            state.components.append(tail(" ".join(tags)))
 
-    return {**document, "components": state.components}, state.samples_by_id, state.unfilled
+    return {**document, "components": state.components}, state.samples, state.unfilled
 
 
 def fill(
@@ -661,40 +660,40 @@ def fill(
     hook: str | None = None,
     cover: int = 0,
     theme: Theme | str | Mapping[str, Any] | None = None,
-    registry: BlockRegistry | None = None,
-    image_slots: int = 0,
-    drop_links: bool = False,
-    represent_id: str | None = None,
-    apply_theme: bool = True,
-) -> FillResult:
+    registry: Registry | None = None,
+    slots: int = 0,
+    strip: bool = False,
+    hero: str | None = None,
+    styled: bool = True,
+) -> Result:
     """템플릿 + 콘텐츠 → 완성 문서.
 
     ``theme`` 을 주면 채우기 전에 템플릿 ``textStyle`` 로 들어가고, 채운 뒤
-    색·표·정렬을 입힌다. ``apply_theme=False`` 면 문서 모델만 만든다(테스트·수동 편집용).
+    색·표·정렬을 입힌다. ``applytheme=False`` 면 문서 모델만 만든다(테스트·수동 편집용).
     """
-    theme_obj = theme if isinstance(theme, Theme) else Theme.load(theme)
-    layout = document_from_template(
-        template, image_slots=image_slots, drop_links=drop_links, registry=registry, theme=theme_obj
+    palette = theme if isinstance(theme, Theme) else Theme.load(theme)
+    layout = blank(
+        template, slots=slots, strip=strip, registry=registry, theme=palette
     )
-    document, samples, unfilled = apply_content(
+    document, samples, unfilled = paint(
         layout.document,
-        layout.slot_by_id,
+        layout.index,
         content,
         images=images,
         hook=hook if hook is not None else content.get("hook"),
         cover=cover,
-        theme=theme_obj,
+        theme=palette,
         registry=registry,
         groups=layout.groups,
     )
-    document = with_represent_image(document, represent_id)
-    if apply_theme:
-        document = theme_obj.apply(document)
+    document = lead(document, hero)
+    if styled:
+        document = palette.apply(document)
     warnings = [f"{item['slot']} 블럭: {item['reason']}" for item in unfilled]
-    return FillResult(
+    return Result(
         document=document,
-        slot_by_id=layout.slot_by_id,
-        samples_by_id=samples,
+        index=layout.index,
+        samples=samples,
         unfilled=unfilled,
         warnings=warnings,
     )
@@ -705,26 +704,26 @@ def fill(
 # ---------------------------------------------------------------------------
 
 
-def _prepare_content(content: Mapping[str, Any]) -> dict[str, Any]:
+def prepare(content: Mapping[str, Any]) -> dict[str, Any]:
     """본문에 섞여 온 마크다운 표를 떼어 ``inlineTables`` 로 옮긴다."""
     out = dict(content)
     texts = list(content.get("texts") or [])
-    inline = list(content.get("inlineTables") or [])
+    inline = list(content.get("grids") or [])
     prepared: list[Any] = []
     for index, text in enumerate(texts):
         if isinstance(text, str) and "|" in text:
-            rest, found = tables.split_markdown(text)
+            rest, found = tables.markdown(text)
             for rows in found:
                 inline.append({"after": index, "rows": rows})
             prepared.append(rest)
         else:
             prepared.append(text)
     out["texts"] = prepared
-    out["inlineTables"] = inline
+    out["grids"] = inline
     return out
 
 
-def _normalize_images(images: Any) -> list[list[Mapping[str, Any]]]:
+def collect(images: Any) -> list[list[Mapping[str, Any]]]:
     if not images:
         return []
     items = list(images)
@@ -733,7 +732,7 @@ def _normalize_images(images: Any) -> list[list[Mapping[str, Any]]]:
     return [list(slot) for slot in items]
 
 
-def _hashtags(content: Mapping[str, Any]) -> list[str]:
+def hashtag(content: Mapping[str, Any]) -> list[str]:
     tags = []
     for raw in content.get("hashtags") or []:
         tag = str(raw).strip().lstrip("#").strip()
@@ -742,41 +741,41 @@ def _hashtags(content: Mapping[str, Any]) -> list[str]:
     return tags
 
 
-def _hashtag_block(text: str) -> dict[str, Any]:
-    block = blocks.create_block("hashtags", blocks.HASHTAG_TAIL_ID)
-    return {**block, "value": [blocks.paragraph(blocks.HASHTAG_TAIL_ID, text)]}
+def tail(text: str) -> dict[str, Any]:
+    block = blocks.make("hashtags", blocks.TAIL)
+    return {**block, "value": [blocks.paragraph(blocks.TAIL, text)]}
 
 
-def _host_of(url: str) -> str:
+def host(url: str) -> str:
     try:
         return urlparse(url).hostname or url
     except ValueError:
         return url
 
 
-def _aligned(paragraph: dict[str, Any], align: str | None) -> dict[str, Any]:
+def aligned(paragraph: dict[str, Any], align: str | None) -> dict[str, Any]:
     if align:
         paragraph["style"] = {**(paragraph.get("style") or {}), "align": align}
     return paragraph
 
 
-def _text_block(
-    component: dict[str, Any], block_id: str, part: int, paragraphs: list[dict[str, Any]]
+def chunk(
+    component: dict[str, Any], slug: str, part: int, lines: list[dict[str, Any]]
 ) -> dict[str, Any]:
     """본문 칸 조각. 첫 조각은 원래 블럭이고, 그 뒤는 새로 낸 칸이다."""
     if part == 0:
-        return {**component, "value": paragraphs or [blocks.paragraph(block_id, "")]}
+        return {**component, "value": lines or [blocks.paragraph(slug, "")]}
     return {
         **component,
-        "id": f"{block_id}{blocks.LINK_TEXT_MARK}{part}",
-        "value": paragraphs or [blocks.paragraph(block_id, "")],
+        "id": f"{slug}{blocks.PART}{part}",
+        "value": lines or [blocks.paragraph(slug, "")],
     }
 
 
-def _link_image(block_id: str, index: int, image: Mapping[str, Any]) -> dict[str, Any]:
-    """링크 줄 바로 위에 까는 고정 사진 블럭 — 모양은 create_block("image") 과 같다."""
+def pic(slug: str, index: int, image: Mapping[str, Any]) -> dict[str, Any]:
+    """링크 줄 바로 위에 까는 고정 사진 블럭 — 모양은 createblock("image") 과 같다."""
     return {
-        "id": f"{block_id}{blocks.LINK_IMAGE_MARK}{index}",
+        "id": f"{slug}{blocks.PIC}{index}",
         "layout": "default",
         "align": "center",
         "caption": None,
@@ -788,13 +787,13 @@ def _link_image(block_id: str, index: int, image: Mapping[str, Any]) -> dict[str
     }
 
 
-def _link_card(block_id: str, index: int, url: str, card: Mapping[str, Any]) -> dict[str, Any]:
+def panel(slug: str, index: int, url: str, card: Mapping[str, Any]) -> dict[str, Any]:
     thumb = card.get("thumbnail") if isinstance(card.get("thumbnail"), Mapping) else None
     return {
-        "id": f"{block_id}{blocks.LINK_CARD_MARK}{index}",
-        "layout": "large_image",
+        "id": f"{slug}{blocks.CARD}{index}",
+        "layout": "largeimage",
         "title": str(card.get("title") or ""),
-        "domain": str(card.get("domain") or _host_of(url)),
+        "domain": str(card.get("domain") or host(url)),
         "link": url,
         "description": str(card.get("description") or ""),
         "align": "left",
@@ -805,10 +804,10 @@ def _link_card(block_id: str, index: int, url: str, card: Mapping[str, Any]) -> 
     }
 
 
-def _text_with_links(
+def inline(
     component: dict[str, Any],
-    block_id: str,
-    paragraphs: list[dict[str, Any]],
+    slug: str,
+    lines: list[dict[str, Any]],
     extra: list[Mapping[str, Any]],
     accent: str,
     marks: tuple[tuple[str, dict[str, Any]], ...] | None = None,
@@ -820,37 +819,37 @@ def _text_with_links(
     사진과 링크 줄 **사이**에 깐다.
     """
     out: list[dict[str, Any]] = []
-    current = list(paragraphs)
+    current = list(lines)
 
     for index, item in enumerate(extra):
         image = item.get("image")
         card = item.get("display") == "card"
         align = item.get("align") if item.get("align") in ("center",) else None
         if isinstance(image, Mapping) and str(image.get("url") or "").strip():
-            out.append(_text_block(component, block_id, len(out), current))
+            out.append(chunk(component, slug, len(out), current))
             current = []
-            out.append(_link_image(block_id, index, image))
+            out.append(pic(slug, index, image))
         if item.get("note"):
-            current.append(blocks.blank_paragraph(block_id, index))
+            current.append(blocks.blank(slug, index))
             for step, line in enumerate(item.get("note") or []):
                 current.append(
-                    _aligned(
-                        blocks.note_paragraph(block_id, index, step, str(line), accent, marks),
+                    aligned(
+                        blocks.note(slug, index, step, str(line), accent, marks),
                         align,
                     )
                 )
         if card:
-            out.append(_text_block(component, block_id, len(out), current))
+            out.append(chunk(component, slug, len(out), current))
             current = []
-            out.append(_link_card(block_id, index, str(item["url"]).strip(), item.get("card") or {}))
+            out.append(panel(slug, index, str(item["url"]).strip(), item.get("card") or {}))
             continue
         box = item.get("box") if item.get("display") == "box" else None
         if isinstance(box, Mapping) and box.get("lines"):
-            out.append(_text_block(component, block_id, len(out), current))
+            out.append(chunk(component, slug, len(out), current))
             current = []
             out.append(
                 tables.box(
-                    f"{block_id}{blocks.LINK_BOX_MARK}{index}",
+                    f"{slug}{blocks.BOX}{index}",
                     str(box.get("title") or ""),
                     [
                         {"text": str(line.get("text") if isinstance(line, Mapping) else line),
@@ -860,24 +859,24 @@ def _text_with_links(
                 )
             )
             continue
-        current.append(blocks.blank_paragraph(block_id, index, "n" if item.get("note") else ""))
+        current.append(blocks.blank(slug, index, "n" if item.get("note") else ""))
         current.append(
-            _aligned(
-                blocks.link_paragraph(block_id, index, str(item["text"]).strip(), str(item["url"]).strip(), accent),
+            aligned(
+                blocks.anchor(slug, index, str(item["text"]).strip(), str(item["url"]).strip(), accent),
                 align,
             )
         )
 
     if current or not out:
-        out.append(_text_block(component, block_id, len(out), current))
+        out.append(chunk(component, slug, len(out), current))
     return out
 
 
-def place_inline_links(
-    text_ids: list[str],
+def attach(
+    ids: list[str],
     links: list[Mapping[str, Any]],
     *,
-    head_skip: int = HEAD_SKIP,
+    limit: int = SKIP,
 ) -> dict[str, list[Mapping[str, Any]]]:
     """링크들을 어느 텍스트 칸에 붙일지 정한다.
 
@@ -885,18 +884,18 @@ def place_inline_links(
       (``middle`` 은 ``textIndex`` 로 AI 가 고른 칸을 따를 수 있다).
     * ``at`` 이 없으면 예전 규칙 — 앞의 둘은 첫 칸, 나머지는 끝 칸.
     """
-    if not text_ids or not links:
+    if not ids or not links:
         return {}
     spots: dict[str, list[Mapping[str, Any]]] = {}
 
     places = ("first", "head", "middle", "tail")
     if any(str(link.get("at")) in places for link in links):
-        middle = len(text_ids) // 2
+        middle = len(ids) // 2
         where = {
             "first": 0,
-            "head": head_index(len(text_ids), head_skip),
+            "head": spot(len(ids), limit),
             "middle": middle,
-            "tail": len(text_ids) - 1,
+            "tail": len(ids) - 1,
         }
         auto = 0
         floor = (
@@ -906,38 +905,38 @@ def place_inline_links(
         )
         for link in links:
             at = str(link.get("at") or "")
-            chosen = link.get("textIndex")
-            if at == "middle" and isinstance(chosen, int) and floor <= chosen < len(text_ids):
+            chosen = link.get("index")
+            if at == "middle" and isinstance(chosen, int) and floor <= chosen < len(ids):
                 index = chosen
             elif at in where:
                 index = where[at]
             else:
-                index = 0 if auto < 2 else len(text_ids) - 1
+                index = 0 if auto < 2 else len(ids) - 1
                 auto += 1
-            spots.setdefault(text_ids[index], []).append(link)
+            spots.setdefault(ids[index], []).append(link)
         return spots
 
     if all(link.get("at") for link in links):
-        middle = len(text_ids) // 2
+        middle = len(ids) // 2
         where = {
-            "head": head_index(len(text_ids), head_skip),
+            "head": spot(len(ids), limit),
             "middle": middle,
-            "tail": len(text_ids) - 1,
+            "tail": len(ids) - 1,
         }
         for link in links:
-            block_id = text_ids[where.get(str(link.get("at")), 0)]
-            spots.setdefault(block_id, []).append(link)
+            slug = ids[where.get(str(link.get("at")), 0)]
+            spots.setdefault(slug, []).append(link)
         return spots
 
     head, tail = links[:2], links[2:]
     if head:
-        spots.setdefault(text_ids[0], []).extend(head)
+        spots.setdefault(ids[0], []).extend(head)
     if tail:
-        spots.setdefault(text_ids[-1], []).extend(tail)
+        spots.setdefault(ids[-1], []).extend(tail)
     return spots
 
 
-def with_represent_image(document: dict[str, Any], image_id: str | None = None) -> dict[str, Any]:
+def lead(document: dict[str, Any], pick: str | None = None) -> dict[str, Any]:
     """대표 이미지를 정한다.
 
     썸네일 문구를 얹은 이미지가 있으면 그것이 **무조건** 대표다.
@@ -947,20 +946,20 @@ def with_represent_image(document: dict[str, Any], image_id: str | None = None) 
     (``se-title-cover-exception-image``)을 심고, 블라이가 그것을 '히든'으로 센다
     (2026-12-17 실측). 그래서 예전에 배경으로 쓰던 '그 다음 이미지'도 본문 사진으로만 둔다.
     """
-    components_in = document.get("components") or []
+    source = document.get("components") or []
     images = [
         component
-        for component in components_in
+        for component in source
         if component.get("@ctype") == "image"
-        and blocks.LINK_IMAGE_MARK not in str(component.get("id") or "")
+        and blocks.PIC not in str(component.get("id") or "")
         and not component.get("hiddenImage")
     ]
 
     baked = next((item for item in images if item.get("overlay")), None)
     if baked is not None:
         target = baked
-    elif image_id:
-        target = next((item for item in images if item.get("id") == image_id), None)
+    elif pick:
+        target = next((item for item in images if item.get("id") == pick), None)
     else:
         target = next((item for item in images if item.get("represent")), None) or (images[0] if images else None)
 
@@ -971,16 +970,16 @@ def with_represent_image(document: dict[str, Any], image_id: str | None = None) 
                 {**component, "background": None}
                 if component.get("@ctype") == "documentTitle" and component.get("background")
                 else component
-                for component in components_in
+                for component in source
             ],
         }
 
-    target_id = target.get("id")
+    chosen = target.get("id")
 
     components = []
-    for component in components_in:
+    for component in source:
         if component.get("@ctype") == "image":
-            component = {**component, "represent": component.get("id") == target_id}
+            component = {**component, "represent": component.get("id") == chosen}
         elif component.get("@ctype") == "documentTitle" and component.get("background"):
             component = {**component, "background": None}
         components.append(component)

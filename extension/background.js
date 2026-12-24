@@ -6,14 +6,14 @@
 //  * 쿠키 쓰기, 자동 로그인 POST, UA/webdriver 조작, 페이지 스크립트 주입은 없다.
 //  * 로그인은 사용자가 브라우저에서 평소처럼 직접 한다.
 
-const DEFAULT_RECEIVER = "http://127.0.0.1:8766";
-const ALLOWED_COOKIES = ["NID_AUT", "NID_SES"];
-const ALLOWED_DOMAINS = [".naver.com", "naver.com"];
-const DEBOUNCE_MS = 2500;
+const fallback = "http://127.0.0.1:8766";
+const wanted = ["NID_AUT", "NID_SES"];
+const domains = [".naver.com", "naver.com"];
+const delay = 2500;
 
-let debounceTimer = null;
+let timer = null;
 
-function isLoopback(url) {
+function loopback(url) {
   try {
     const parsed = new URL(url);
     return parsed.protocol === "http:" && (parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost");
@@ -22,28 +22,28 @@ function isLoopback(url) {
   }
 }
 
-async function getConfig() {
-  const data = await chrome.storage.local.get(["receiverUrl", "pairingToken", "lastDelivery", "lastError"]);
+async function load() {
+  const data = await chrome.storage.local.get(["url", "token", "last", "fault"]);
   return {
-    receiverUrl: data.receiverUrl || DEFAULT_RECEIVER,
-    pairingToken: data.pairingToken || "",
-    lastDelivery: data.lastDelivery || null,
-    lastError: data.lastError || null
+    url: data.url || fallback,
+    token: data.token || "",
+    last: data.last || null,
+    fault: data.fault || null
   };
 }
 
-function isoNow() {
+function stamp() {
   return new Date().toISOString();
 }
 
-async function readAllowedCookies() {
+async function grab() {
   const all = await chrome.cookies.getAll({ domain: "naver.com" });
   const now = Date.now() / 1000;
   const out = [];
-  for (const name of ALLOWED_COOKIES) {
+  for (const name of wanted) {
     const cookie = all.find((c) =>
       c.name === name &&
-      ALLOWED_DOMAINS.includes(String(c.domain || "").toLowerCase()) &&
+      domains.includes(String(c.domain || "").toLowerCase()) &&
       c.path === "/" &&
       c.value
     );
@@ -67,7 +67,7 @@ async function readAllowedCookies() {
   return out;
 }
 
-function expiryOf(cookies) {
+function expiry(cookies) {
   let soonest = null;
   for (const cookie of cookies) {
     if (typeof cookie.expirationDate === "number" && cookie.expirationDate > 0) {
@@ -80,53 +80,53 @@ function expiryOf(cookies) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-async function localStatus() {
-  const cookies = await readAllowedCookies();
+async function here() {
+  const cookies = await grab();
   const names = cookies.map((c) => c.name);
   return {
-    hasLogin: ALLOWED_COOKIES.every((name) => names.includes(name)),
+    valid: wanted.every((name) => names.includes(name)),
     names: names,
-    expiresAt: expiryOf(cookies)
+    expires: expiry(cookies)
   };
 }
 
-async function setBadge(ok) {
+async function badge(ok) {
   try {
     await chrome.action.setBadgeText({ text: ok ? "✓" : "!" });
     await chrome.action.setBadgeBackgroundColor({ color: ok ? "#03C75A" : "#C0392B" });
   } catch (e) { /* 배지 실패는 덤이다 */ }
 }
 
-async function saveError(code, message) {
-  await chrome.storage.local.set({ lastError: { at: isoNow(), code: code, message: message } });
-  await setBadge(false);
+async function fail(code, message) {
+  await chrome.storage.local.set({ fault: { at: stamp(), code: code, message: message } });
+  await badge(false);
   return { ok: false, code: code, message: message };
 }
 
-async function deliverSession(reason) {
-  const config = await getConfig();
-  if (!config.pairingToken) {
-    return saveError("NOT_PAIRED", "페어링 토큰이 없습니다 — 확장 옵션에서 붙여넣어 주세요.");
+async function deliver(reason) {
+  const config = await load();
+  if (!config.token) {
+    return fail("unpaired", "페어링 토큰이 없습니다 — 확장 옵션에서 붙여넣어 주세요.");
   }
-  if (!isLoopback(config.receiverUrl)) {
-    return saveError("BAD_RECEIVER", "수신기 주소는 이 PC의 loopback(127.0.0.1)만 됩니다.");
+  if (!loopback(config.url)) {
+    return fail("wrong", "수신기 주소는 이 PC의 loopback(127.0.0.1)만 됩니다.");
   }
-  const cookies = await readAllowedCookies();
-  if (cookies.length < ALLOWED_COOKIES.length) {
-    const missing = ALLOWED_COOKIES.filter((name) => !cookies.some((c) => c.name === name));
-    return saveError("NOT_LOGGED_IN", `네이버에 로그인돼 있지 않아요 (없는 쿠키: ${missing.join(", ")}) — 브라우저에서 직접 로그인해 주세요.`);
+  const cookies = await grab();
+  if (cookies.length < wanted.length) {
+    const missing = wanted.filter((name) => !cookies.some((c) => c.name === name));
+    return fail("missing", `네이버에 로그인돼 있지 않아요 (없는 쿠키: ${missing.join(", ")}) — 브라우저에서 직접 로그인해 주세요.`);
   }
   const body = {
     schema: 1,
-    capturedAt: isoNow(),
+    captured: stamp(),
     cookies: cookies
   };
   try {
-    const response = await fetch(config.receiverUrl.replace(/\/+$/, "") + "/v1/session", {
+    const response = await fetch(config.url.replace(/\/+$/, "") + "/v1/session", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "Authorization": "Bearer " + config.pairingToken
+        "Authorization": "Bearer " + config.token
       },
       body: JSON.stringify(body)
     });
@@ -134,35 +134,35 @@ async function deliverSession(reason) {
     try { data = await response.json(); } catch (e) { data = {}; }
     if (!response.ok || !data.ok) {
       const message = data.error || `수신기가 거절했습니다 (HTTP ${response.status})`;
-      return saveError(data.code || "RECEIVER_REJECTED", message);
+      return fail(data.code || "denied", message);
     }
     const delivery = {
-      at: isoNow(),
+      at: stamp(),
       reason: reason || "manual",
-      savedAt: data.savedAt || null,
-      hasLogin: Boolean(data.hasLogin),
+      saved: data.saved || null,
+      valid: Boolean(data.valid),
       names: Array.isArray(data.names) ? data.names : [],
-      expiresAt: data.expiresAt || null
+      expires: data.expires || null
     };
-    await chrome.storage.local.set({ lastDelivery: delivery, lastError: null });
-    await setBadge(true);
+    await chrome.storage.local.set({ last: delivery, fault: null });
+    await badge(true);
     return { ok: true, ...delivery };
   } catch (e) {
-    return saveError("RECEIVER_UNREACHABLE", "로컬 수신기에 닿지 못했습니다 — 이 PC에서 components.session.serve() 가 떠 있는지 확인해 주세요.");
+    return fail("offline", "로컬 수신기에 닿지 못했습니다 — 이 PC에서 components.session.serve() 가 떠 있는지 확인해 주세요.");
   }
 }
 
-function scheduleDeliver(reason) {
-  if (debounceTimer) clearTimeout(debounceTimer);
-  debounceTimer = setTimeout(() => { debounceTimer = null; deliverSession(reason); }, DEBOUNCE_MS);
+function schedule(reason) {
+  if (timer) clearTimeout(timer);
+  timer = setTimeout(() => { timer = null; deliver(reason); }, delay);
 }
 
-chrome.cookies.onChanged.addListener((changeInfo) => {
-  const cookie = changeInfo && changeInfo.cookie;
+chrome.cookies.onChanged.addListener((change) => {
+  const cookie = change && change.cookie;
   if (!cookie) return;
-  if (!ALLOWED_COOKIES.includes(cookie.name)) return;
-  if (!ALLOWED_DOMAINS.includes(String(cookie.domain || "").toLowerCase())) return;
-  scheduleDeliver("cookie-changed");
+  if (!wanted.includes(cookie.name)) return;
+  if (!domains.includes(String(cookie.domain || "").toLowerCase())) return;
+  schedule("changed");
 });
 
 chrome.runtime.onInstalled.addListener(() => {
@@ -173,21 +173,21 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message || typeof message !== "object") return false;
   if (message.type === "status") {
     (async () => {
-      const config = await getConfig();
-      const local = await localStatus();
+      const config = await load();
+      const local = await here();
       sendResponse({
         ok: true,
         local: local,
-        paired: Boolean(config.pairingToken),
-        receiverUrl: config.receiverUrl,
-        lastDelivery: config.lastDelivery,
-        lastError: config.lastError
+        paired: Boolean(config.token),
+        url: config.url,
+        last: config.last,
+        fault: config.fault
       });
     })();
     return true;
   }
   if (message.type === "deliver") {
-    deliverSession("manual").then((result) => sendResponse(result));
+    deliver("manual").then((result) => sendResponse(result));
     return true;
   }
   return false;

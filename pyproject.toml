@@ -33,7 +33,7 @@ dev = ["pytest>=8", "playwright>=1.40", "Pillow>=10", "piexif>=1.1", "numpy>=1.2
 packages = ["components"]
 
 [tool.hatch.build.targets.sdist]
-include = ["components", "extension", "tests", "examples", "README.md", "PICKLE.md"]
+include = ["components", "extension", "tests", "examples", "docs", "README.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

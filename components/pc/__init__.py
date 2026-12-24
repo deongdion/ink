@@ -2,15 +2,15 @@
 
 from __future__ import annotations
 
-from .publish import PcPublish, check_pc, login_pc, publish_on_pc, session_status_on_pc
-from .rpc import PcAgent, PcAgentError
+from .publish import Remote, check, login, send, status
+from .rpc import Agent, Error
 
 __all__ = [
-    "PcAgent",
-    "PcAgentError",
-    "PcPublish",
-    "check_pc",
-    "login_pc",
-    "publish_on_pc",
-    "session_status_on_pc",
+    "Agent",
+    "Error",
+    "Remote",
+    "check",
+    "login",
+    "send",
+    "status",
 ]

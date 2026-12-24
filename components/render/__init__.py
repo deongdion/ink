@@ -2,6 +2,6 @@
 
 from __future__ import annotations
 
-from .preview import preview_html, render_body, summary, write_preview
+from .preview import page, article, summary, write
 
-__all__ = ["preview_html", "render_body", "summary", "write_preview"]
+__all__ = ["previewhtml", "renderbody", "summary", "writepreview"]

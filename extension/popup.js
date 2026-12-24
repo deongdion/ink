@@ -4,24 +4,45 @@
 
   const $ = (id) => document.getElementById(id);
 
-  function renderStatus(status) {
+  // From BloubAgent/client src/platform/press.ts: a quick click still shows the press.
+  const hold = 140;
+
+  function press() {
+    document.addEventListener("pointerdown", ({ button, target }) => {
+      const pressed = button === 0 && target instanceof Element ? target.closest("button:enabled") : null;
+      if (!pressed) return;
+      const since = performance.now();
+      pressed.style.setProperty("--pressedwidth", `${pressed.offsetWidth}`);
+      pressed.style.setProperty("--pressedheight", `${pressed.offsetHeight}`);
+      pressed.dataset.pressed = "";
+      const release = () => {
+        removeEventListener("pointerup", release);
+        removeEventListener("pointercancel", release);
+        setTimeout(() => { delete pressed.dataset.pressed; }, Math.max(0, hold - (performance.now() - since)));
+      };
+      addEventListener("pointerup", release);
+      addEventListener("pointercancel", release);
+    });
+  }
+
+  function render(status) {
     const local = status.local || {};
     const has = { NID_AUT: (local.names || []).includes("NID_AUT"), NID_SES: (local.names || []).includes("NID_SES") };
     $("aut").textContent = has.NID_AUT ? "✓" : "✗";
     $("ses").textContent = has.NID_SES ? "✓" : "✗";
     $("aut").className = "mark " + (has.NID_AUT ? "ok" : "missing");
     $("ses").className = "mark " + (has.NID_SES ? "ok" : "missing");
-    $("expiry").textContent = local.expiresAt ? "만료 예정: " + local.expiresAt : "만료 시각 없음(세션 쿠키)";
-    $("loginHint").classList.toggle("hidden", Boolean(local.hasLogin));
+    $("expiry").textContent = local.expires ? "만료 예정: " + local.expires : "만료 시각 없음(세션 쿠키)";
+    $("loginHint").classList.toggle("hidden", Boolean(local.valid));
 
     const badge = $("badge");
     if (!status.paired) {
       badge.textContent = "페어링 필요";
       badge.className = "badge warn";
-    } else if (status.lastError) {
+    } else if (status.fault) {
       badge.textContent = "오류";
       badge.className = "badge bad";
-    } else if (status.lastDelivery && status.lastDelivery.hasLogin) {
+    } else if (status.last && status.last.valid) {
       badge.textContent = "전달됨";
       badge.className = "badge good";
     } else {
@@ -29,16 +50,16 @@
       badge.className = "badge";
     }
 
-    if (status.lastDelivery) {
-      const d = status.lastDelivery;
+    if (status.last) {
+      const d = status.last;
       const at = d.at ? new Date(d.at).toLocaleString("ko-KR") : "?";
-      $("delivery").textContent = `${at} · ${d.hasLogin ? "성공" : "실패"}${d.expiresAt ? " · 만료 " + d.expiresAt : ""}`;
+      $("delivery").textContent = `${at} · ${d.valid ? "성공" : "실패"}${d.expires ? " · 만료 " + d.expires : ""}`;
     } else {
       $("delivery").textContent = "아직 전달한 적이 없어요.";
     }
     const err = $("error");
-    if (status.lastError) {
-      err.textContent = `[${status.lastError.code}] ${status.lastError.message}`;
+    if (status.fault) {
+      err.textContent = `[${status.fault.code}] ${status.fault.message}`;
       err.classList.remove("hidden");
     } else {
       err.classList.add("hidden");
@@ -51,7 +72,7 @@
         $("badge").textContent = "확인 실패";
         return;
       }
-      renderStatus(status);
+      render(status);
     });
   }
 
@@ -72,5 +93,6 @@
 
   $("options").addEventListener("click", () => chrome.runtime.openOptionsPage());
 
+  press();
   refresh();
 })();

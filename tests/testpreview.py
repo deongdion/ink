@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from components.content import blocks
-from components.render.preview import preview_html, render_body, summary
+from components.render.preview import page, article, summary
 from components.content.theme import Theme
 
 
@@ -9,7 +9,7 @@ def document() -> dict:
     return {
         "components": [
             {"@ctype": "documentTitle", "title": [blocks.paragraph("SE-t", "글 제목")]},
-            blocks.text_block("SE-a", "본문 **아님**"),
+            blocks.words("SE-a", "본문 **아님**"),
             {"@ctype": "image", "src": "https://example.com/a.png", "width": 1200, "height": 800, "align": "center"},
             {
                 "@ctype": "table",
@@ -37,8 +37,8 @@ def document() -> dict:
     }
 
 
-def test_preview_html_contains_things() -> None:
-    html = preview_html(document(), theme=Theme.default())
+def testthing() -> None:
+    html = page(document(), theme=Theme.default())
     assert "글 제목" in html
     assert "본문" in html
     assert 'src="https://example.com/a.png"' in html
@@ -48,19 +48,19 @@ def test_preview_html_contains_things() -> None:
     assert "<hr" in html
 
 
-def test_render_body_skips_title() -> None:
-    body = render_body(document())
+def testtitle() -> None:
+    body = article(document())
     assert "글 제목" not in body
     assert "본문" in body
 
 
-def test_preview_uses_theme_colors() -> None:
-    theme = Theme.default().with_values(text_color="#123456")
-    html = preview_html(document(), theme=theme)
+def testcolor() -> None:
+    theme = Theme.default().patch(ink="#123456")
+    html = page(document(), theme=theme)
     assert "#123456" in html
 
 
-def test_summary() -> None:
+def testinformation() -> None:
     items = summary(document())
     types = [item["type"] for item in items]
     assert types[0] == "documentTitle"

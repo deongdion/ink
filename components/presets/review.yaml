@@ -1,13 +1,13 @@
 name: review
 description: 후기·리뷰 — 도입 → 사진 → 본문 → 인용 → 큰 제목 → 표 → 총평
 version: 1
-textStyle: {}
+style: {}
 blocks:
   - text(head)
   - text
   - image
   - text
-  - quote(default_center)
+  - quote(defaultcenter)
   - text(section)
   - image
   - text

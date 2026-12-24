@@ -1,14 +1,14 @@
   // -------------------------------------------------------------------
   // 사진 — 붙여넣기(paste)로 올리고 pstatic 주소가 될 때까지 기다린다
   // -------------------------------------------------------------------
-  function pasteImage(base64, mime, fileName) {
+  function paste(base64, mime, fileName) {
     var c = ctx();
     var fd = c.doc, fw = c.win;
     var bin = fw.atob(base64);
     var bytes = new fw.Uint8Array(bin.length);
     for (var i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
     var blob = new fw.Blob([bytes], { type: mime });
-    var editables = [].slice.call(fd.querySelectorAll(SELECTORS.contentEditable));
+    var editables = [].slice.call(fd.querySelectorAll(SELECTORS.area));
     var target = editables[editables.length - 1];
     if (!target) return { error: '편집 영역을 못 찾았어요' };
     target.focus();
@@ -20,10 +20,10 @@
     return { ok: true };
   }
 
-  function toRecord(image, key) {
+  function record(image, key) {
     return {
       src: key || '',
-      src_requested: key || '',
+      asked: key || '',
       url: image.src,
       path: image.path || '',
       domain: image.domain || 'https://blogfiles.pstatic.net',
@@ -40,37 +40,37 @@
    * 사진 여러 장을 붙여넣고, 네이버가 올려 준 주소(pstatic)가 될 때까지 기다린다.
    * items: [{key, base64, mime, name}]  → uploads 기록 배열
    */
-  async function uploadBatch(items, options) {
+  async function upload(items, options) {
     var opts = options || {};
-    var timeoutMs = opts.timeoutMs || 60000;
+    var timeout = opts.timeout || 60000;
     var out = [];
     for (var i = 0; i < items.length; i += 1) {
       var item = items[i];
       var before = {};
-      modelImages().forEach(function (img) { before[img.id] = true; });
+      models().forEach(function (img) { before[img.id] = true; });
       dismiss();
-      var shot = pasteImage(item.base64, item.mime || 'image/png', item.name || ('image-' + i + '.png'));
+      var shot = paste(item.base64, item.mime || 'image/png', item.name || ('image-' + i + '.png'));
       if (shot && shot.error) {
         out.push({ src: item.key || '', error: shot.error });
         continue;
       }
       var started = Date.now();
       var found = null;
-      var sawTemporary = false;
-      while (Date.now() - started < timeoutMs) {
+      var saw = false;
+      while (Date.now() - started < timeout) {
         await sleep(300);
         var popup = dismiss();
-        if (popup && popup.uploadFailed) {
+        if (popup && popup.failed) {
           out.push({ src: item.key || '', error: popup.text || '업로드 거부' });
           found = null;
           break;
         }
-        var fresh = modelImages().filter(function (img) { return !before[img.id]; });
-        if (!sawTemporary && fresh.length) sawTemporary = true;
+        var fresh = models().filter(function (img) { return !before[img.id]; });
+        if (!saw && fresh.length) saw = true;
         var ready = fresh.filter(function (img) { return /^https?:\/\/[^/]*pstatic\.net\//.test(img.src || ''); })[0];
         if (ready) { found = ready; break; }
       }
-      if (found) out.push(toRecord(found, item.key));
+      if (found) out.push(record(found, item.key));
       else if (!out.length || !out[out.length - 1].error) {
         out.push({ src: item.key || '', error: '업로드가 끝나지 않았어요' });
       }

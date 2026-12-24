@@ -7,39 +7,39 @@ import os
 import pytest
 
 from components import config
-from components.errors import ComponentError
+from components.errors import Fault
 
 
-def test_default_session_path_without_env(monkeypatch) -> None:
+def testinformation(monkeypatch) -> None:
     monkeypatch.delenv("NB_SESSION_FILE", raising=False)
-    assert config.default_session_path() == config.local_data_dir() / "storage_state.json"
+    assert config.path() == config.home() / "state.json"
 
 
-def test_default_session_path_env_fallback(monkeypatch, tmp_path) -> None:
+def testcontact(monkeypatch, tmp_path) -> None:
     monkeypatch.setenv("NB_SESSION_FILE", str(tmp_path / "s.json"))
-    assert config.default_session_path() == tmp_path / "s.json"
+    assert config.path() == tmp_path / "s.json"
     # 명시 인자가 환경변수보다 우선한다
-    assert config.default_session_path(tmp_path / "explicit.json") == tmp_path / "explicit.json"
+    assert config.path(tmp_path / "explicit.json") == tmp_path / "explicit.json"
 
 
-def test_pc_token_argument_wins_over_env(monkeypatch) -> None:
-    monkeypatch.setenv("PC_AGENT_TOKEN", "env-token")
-    assert config.pc_token() == "env-token"
-    assert config.pc_token("arg-token") == "arg-token"
+def testbusiness(monkeypatch) -> None:
+    monkeypatch.setenv("PC_AGENT_TOKEN", "envtoken")
+    assert config.token() == "envtoken"
+    assert config.token("argtoken") == "argtoken"
     monkeypatch.delenv("PC_AGENT_TOKEN", raising=False)
-    assert config.pc_token() == ""
+    assert config.token() == ""
 
 
-def test_default_token_path_uses_data_dir(monkeypatch) -> None:
-    assert config.default_token_path() == config.local_data_dir() / "receiver-token"
+def testdir(monkeypatch) -> None:
+    assert config.pair() == config.home() / "token"
 
 
-def test_component_error_to_error_shape() -> None:
-    error = ComponentError("x", code="SESSION_EXPIRED", details={"a": 1}, status=401)
-    assert error.to_error() == {"ok": False, "error": "x", "code": "SESSION_EXPIRED", "details": {"a": 1}, "status": 401}
+def testonline() -> None:
+    error = Fault("x", code="expired", details={"a": 1}, status=401)
+    assert error.toerror() == {"ok": False, "error": "x", "code": "expired", "details": {"a": 1}, "status": 401}
 
 
-def test_removed_env_vars_are_not_read(monkeypatch, tmp_path) -> None:
+def testservices(monkeypatch, tmp_path) -> None:
     """옛 환경변수 표면은 없다 — 세션 경로·토큰 외에는 환경변수를 읽지 않는다."""
     for name in (
         "NB_BLOG_ID",
@@ -57,6 +57,6 @@ def test_removed_env_vars_are_not_read(monkeypatch, tmp_path) -> None:
         assert not hasattr(config, name)
     monkeypatch.setenv("NB_STORAGE_STATE", str(tmp_path / "legacy.json"))
     monkeypatch.delenv("NB_SESSION_FILE", raising=False)
-    assert config.default_session_path() == config.local_data_dir() / "storage_state.json"
+    assert config.path() == config.home() / "state.json"
     assert "NB_STORAGE_STATE" not in open(config.__file__, encoding="utf-8").read()
     assert os.environ["NB_STORAGE_STATE"] == str(tmp_path / "legacy.json")

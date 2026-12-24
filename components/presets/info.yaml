@@ -1,7 +1,7 @@
 name: info
 description: 정보·가이드 — 도입 → 큰 제목과 표로 정리
 version: 1
-textStyle: {}
+style: {}
 blocks:
   - text(head)
   - text

@@ -21,27 +21,27 @@ from typing import Any, Iterable, Mapping
 
 from .. import session
 from ..content import publishform
-from ..content.publishform import DEFAULT_ALIGN, DEFAULT_FONT, Upload
+from ..content.publishform import ALIGN, FONT, Upload
 from ..editor import jsbridge
-from . import editor as editor_mod
-from . import images as images_mod
+from . import editor as editormod
+from . import images as imagesmod
 from . import verify
 from .plan import (
-    EDITOR_URL,
+    URL,
     VISIBILITY,
-    NotConfigured,
-    PublishBlocked,
-    PublishError,
-    PublishPlan,
-    PublishResult,
-    _log_no,
-    blocked_code_for,
-    dialog_plan,
-    parse_schedule,
+    Missing,
+    Blocked,
+    Error,
+    Plan,
+    Result,
+    log,
+    code,
+    dialog,
+    when,
 )
 
 __all__ = [
-    "EDITOR_URL",
+    "EDITORURL",
     "VISIBILITY",
     "NaverBlogPublisher",
     "NotConfigured",
@@ -50,44 +50,44 @@ __all__ = [
     "PublishError",
     "PublishPlan",
     "PublishResult",
-    "_log_no",
-    "dialog_plan",
-    "parse_schedule",
-    "publish_document",
-    "reconcile_tags",
+    "postno",
+    "dialogplan",
+    "parseschedule",
+    "publishdocument",
+    "reconciletags",
 ]
 
 
-class PlaywrightPage:
+class Page:
     """``page.evaluate`` 만 쓰는 얇은 껍데기 — 테스트에서 갈아 끼울 수 있게."""
 
     def __init__(self, page: Any) -> None:
-        self._page = page
+        self.rawpage = page
 
-    def goto(self, url: str, timeout_ms: int = 60000) -> None:
-        self._page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
+    def goto(self, url: str, timeout: int = 60000) -> None:
+        self.rawpage.goto(url, wait_until="domcontentloaded", timeout=timeout)
 
     def evaluate(self, script: str, arg: Any = None) -> Any:
         if arg is None:
-            return self._page.evaluate(script)
-        return self._page.evaluate(script, arg)
+            return self.rawpage.evaluate(script)
+        return self.rawpage.evaluate(script, arg)
 
     def screenshot(self, path: str) -> str:
-        self._page.screenshot(path=path, full_page=False)
+        self.rawpage.screenshot(path=path, full_page=False)
         return path
 
     def wait(self, seconds: float) -> None:
         try:
-            self._page.wait_for_timeout(seconds * 1000)
+            self.rawpage.wait_for_timeout(seconds * 1000)
         except AttributeError:
             time.sleep(seconds)
 
     @property
     def url(self) -> str:
-        return str(getattr(self._page, "url", ""))
+        return str(getattr(self.rawpage, "url", ""))
 
 
-class NaverBlogPublisher:
+class Publisher:
     """네이버 블로그 발행기.
 
     ``page`` 를 주면 브라우저를 열지 않는다(테스트·이미 열린 세션) — 이때 ``open``
@@ -96,48 +96,48 @@ class NaverBlogPublisher:
 
     def __init__(
         self,
-        blog_id: str,
+        id: str,
         *,
-        storage_state: str | Path | Mapping[str, Any] | None = None,
+        state: str | Path | Mapping[str, Any] | None = None,
         cookies: Iterable[Mapping[str, Any]] | None = None,
         headless: bool = True,
-        slow_mo: int = 0,
-        font: str = DEFAULT_FONT,
-        align: str = DEFAULT_ALIGN,
-        timeout_ms: int = 60000,
-        dwell_seconds: int = 0,
+        slow: int = 0,
+        font: str = FONT,
+        align: str = ALIGN,
+        timeout: int = 60000,
+        dwell: int = 0,
         page: Any = None,
-        screenshot_dir: str | Path | None = None,
+        shots: str | Path | None = None,
         channel: str | None = None,
         stealth: bool = True,
         locale: str = "ko-KR",
-        timezone_id: str = "Asia/Seoul",
+        zone: str = "Asia/Seoul",
         viewport: tuple[int, int] | None = None,
-        stage_options: Mapping[str, Any] | None = None,
+        options: Mapping[str, Any] | None = None,
     ) -> None:
-        self.blog_id = blog_id
-        self.storage_state = storage_state
+        self.id = id
+        self.state = state
         self.cookies = cookies
         self.headless = headless
-        self.slow_mo = slow_mo
+        self.slow = slow
         self.font = font
         self.align = align
-        self.timeout_ms = timeout_ms
-        self.dwell_seconds = dwell_seconds
-        self.screenshot_dir = Path(screenshot_dir) if screenshot_dir else None
+        self.timeout = timeout
+        self.dwell = dwell
+        self.shots = Path(shots) if shots else None
         self.channel = channel
         self.stealth = stealth
         self.locale = locale
-        self.timezone_id = timezone_id
+        self.zone = zone
         self.viewport = viewport
-        self.stage_options = dict(stage_options or {})
-        self.last_stage: dict[str, Any] = {}
-        self.page: Any = PlaywrightPage(page) if page is not None and not isinstance(page, PlaywrightPage) else page
-        self._owned = page is None
-        self._play = None
-        self._browser = None
-        self._context = None
-        self._ready = False
+        self.options = dict(options or {})
+        self.last: dict[str, Any] = {}
+        self.page: Any = Page(page) if page is not None and not isinstance(page, Page) else page
+        self.owned = page is None
+        self.play = None
+        self.browser = None
+        self.context = None
+        self.ready = False
         self.warnings: list[str] = []
 
     # -- 수명 --------------------------------------------------------------
@@ -154,22 +154,22 @@ class NaverBlogPublisher:
         try:
             from playwright.sync_api import sync_playwright
         except ImportError as error:  # pragma: no cover - 선택 의존성
-            raise NotConfigured(
+            raise Missing(
                 "playwright 가 필요합니다 — `pip install 'nbcomponents[publish]'` 뒤 "
                 "`playwright install chromium`",
-                code="PLAYWRIGHT_MISSING",
+                code="uninstalled",
             ) from error
-        if isinstance(self.storage_state, Mapping):
-            state: Mapping[str, Any] | None = self.storage_state
+        if isinstance(self.state, Mapping):
+            state: Mapping[str, Any] | None = self.state
         else:
-            state = session.load_storage_state(self.storage_state, self.cookies)
+            state = session.readstate(self.state, self.cookies)
         if not state:
-            raise NotConfigured(
+            raise Missing(
                 "네이버 로그인 세션이 없습니다 — 브라우저 확장으로 세션을 전달하거나 "
-                "`components.session.save()` 로 storage_state.json 을 만들어 주세요",
-                code="SESSION_MISSING",
+                "`components.session.save()` 로 state.json 을 만들어 주세요",
+                code="missing",
             )
-        self._play = sync_playwright().start()
+        self.play = sync_playwright().start()
         args = [
             "--disable-blink-features=AutomationControlled",
             "--no-first-run",
@@ -179,263 +179,263 @@ class NaverBlogPublisher:
             args.append("--start-maximized" if not self.viewport else "--window-size=1280,900")
         launch: dict[str, Any] = {
             "headless": self.headless,
-            "slow_mo": self.slow_mo,
+            "slow_mo": self.slow,
             "args": args,
             "ignore_default_args": ["--enable-automation"],
         }
         if self.channel:
             try:
-                self._browser = self._play.chromium.launch(channel=self.channel, **launch)
+                self.browser = self.play.chromium.launch(channel=self.channel, **launch)
             except Exception as error:  # noqa: BLE001 — 크롬이 없으면 번들 크로미움
                 self.warnings.append(f"{self.channel} 채널로 못 띄워 번들 크로미움을 씁니다: {error}")
-                self._browser = self._play.chromium.launch(**launch)
+                self.browser = self.play.chromium.launch(**launch)
         else:
-            self._browser = self._play.chromium.launch(**launch)
+            self.browser = self.play.chromium.launch(**launch)
         viewport = {"width": self.viewport[0], "height": self.viewport[1]} if self.viewport else None
-        self._context = self._browser.new_context(
+        self.context = self.browser.new_context(
             storage_state=dict(state),
             locale=self.locale,
-            timezone_id=self.timezone_id,
+            timezone_id=self.zone,
             viewport=viewport,
         )
         if self.stealth:
             # 자동화 표시를 지우고, 플러그인·언어·크롬 객체를 실제 브라우저처럼 둔다
-            self._context.add_init_script(
+            self.context.add_init_script(
                 "Object.defineProperty(navigator, 'webdriver', {get: () => undefined});"
             )
-        self.page = PlaywrightPage(self._context.new_page())
+        self.page = Page(self.context.new_page())
         return self
 
     def close(self) -> None:
-        self._ready = False
-        if not self._owned:
+        self.ready = False
+        if not self.owned:
             return
-        for closer in (self._context, self._browser):
+        for closer in (self.context, self.browser):
             try:
                 closer.close()  # type: ignore[union-attr]
             except Exception:  # noqa: BLE001
                 pass
         try:
-            self._play.stop()  # type: ignore[union-attr]
+            self.play.stop()  # type: ignore[union-attr]
         except Exception:  # noqa: BLE001
             pass
-        self._play = self._browser = self._context = None
+        self.play = self.browser = self.context = None
         self.page = None
 
     # -- 편집기 열기 --------------------------------------------------------
-    def open_editor(self, *, wait: bool = True) -> None:
+    def open(self, *, wait: bool = True) -> None:
         if self.page is None:
             self.start()
-        url = EDITOR_URL.format(blog_id=self.blog_id)
-        self.page.goto(url, timeout_ms=self.timeout_ms)
-        self._install_bridge()
+        url = URL.format(id=self.id)
+        self.page.goto(url, timeout=self.timeout)
+        self.install()
         if wait:
-            self.wait_ready()
+            self.wait()
 
-    def _install_bridge(self) -> str:
-        version = self.page.evaluate(jsbridge.install_script())
+    def install(self) -> str:
+        version = self.page.evaluate(jsbridge.install())
         if version != jsbridge.VERSION:
-            raise PublishError(f"브릿지 버전이 맞지 않습니다: {version}")
+            raise Error(f"브릿지 버전이 맞지 않습니다: {version}")
         return version
 
-    def _ensure_bridge(self) -> None:
+    def ensure(self) -> None:
         try:
-            version = self.page.evaluate("window.__NB && window.__NB.version")
+            version = self.page.evaluate("window.pen && window.pen.version")
         except Exception:  # noqa: BLE001
             version = None
         if version != jsbridge.VERSION:
-            self._install_bridge()
+            self.install()
 
     def call(self, script: str, arg: Any = None) -> Any:
-        self._ensure_bridge()
+        self.ensure()
         return self.page.evaluate(script, arg)
 
-    def wait_ready(self, *, timeout_seconds: int | None = None) -> dict[str, Any]:
+    def wait(self, *, limit: int | None = None) -> dict[str, Any]:
         """편집기(mainFrame 또는 최상위 SmartEditor → 문서 서비스)가 준비될 때까지 본다."""
-        deadline = time.time() + (timeout_seconds or max(120, self.timeout_ms // 1000))
+        deadline = time.time() + (limit or max(120, self.timeout // 1000))
         last: dict[str, Any] = {"ready": False, "stage": "start"}
         while time.time() < deadline:
-            self.call(jsbridge.dismiss_script())
-            last = self.call(jsbridge.probe_script()) or {}
+            self.call(jsbridge.dismiss())
+            last = self.call(jsbridge.probe()) or {}
             if last.get("ready"):
-                self._ready = True
+                self.ready = True
                 return last
             self.page.wait(0.5)
-        raise PublishError(
+        raise Error(
             f"네이버 글쓰기 화면이 준비되지 않았습니다 (마지막 단계: {last.get('stage')})"
         )
 
     def dismiss(self) -> dict[str, Any]:
-        return self.call(jsbridge.dismiss_script())
+        return self.call(jsbridge.dismiss())
 
     # -- 사진 --------------------------------------------------------------
-    def upload_images(
+    def upload(
         self,
         document: Mapping[str, Any],
         images: Mapping[str, Any] | Iterable[Any] | None = None,
     ) -> tuple[dict[str, Upload], list[str]]:
         """문서의 사진 자리 → 붙여넣기 업로드. ``(src→업로드기록, 실패한 src)``."""
-        return images_mod.upload_images(self.call, document, images)
+        return imagesmod.upload(self.call, document, images)
 
     # -- 네이버 읽기 (블로그 id·카테고리·링크 서명·지도) ---------------------
-    def fetch_blog_id(self) -> dict[str, Any]:
-        return editor_mod.fetch_blog_id(self.call)
+    def blog(self) -> dict[str, Any]:
+        return editormod.blog(self.call)
 
-    def fetch_categories(self) -> list[dict[str, str]]:
-        return editor_mod.fetch_categories(self.call, self.blog_id)
+    def fetch(self) -> list[dict[str, str]]:
+        return editormod.fetch(self.call, self.id)
 
-    def fetch_oglink(self, link: str) -> dict[str, Any]:
-        return editor_mod.fetch_oglink(self.call, self.blog_id, link)
+    def card(self, link: str) -> dict[str, Any]:
+        return editormod.card(self.call, self.id, link)
 
-    def fetch_static_map(self, latitude: float, longitude: float) -> str:
-        return editor_mod.fetch_static_map(self.call, self.blog_id, latitude, longitude)
+    def static(self, latitude: float, longitude: float) -> str:
+        return editormod.static(self.call, self.id, latitude, longitude)
 
-    def prepare_for_publish(self, document: dict[str, Any]) -> dict[str, Any]:
+    def prepare(self, document: dict[str, Any]) -> dict[str, Any]:
         """링크 서명·지도 그림을 채운다. 실패해도 나머지는 발행한다."""
-        return editor_mod.prepare_for_publish(self.call, self.blog_id, document, self.warnings)
+        return editormod.prepare(self.call, self.id, document, self.warnings)
 
     # -- 문서 얹기 ----------------------------------------------------------
-    def replace_document(
+    def place(
         self,
         document: Mapping[str, Any],
         uploads: Mapping[str, Upload | Mapping[str, Any]],
         *,
         title: str = "",
-        represent_id: str | None = None,
+        hero: str | None = None,
         signs: Mapping[str, Any] | None = None,
     ) -> int:
-        payload = publishform.to_publish_document(
+        payload = publishform.build(
             document,
             font=self.font,
             align=self.align,
             uploads=uploads,
             signs=signs or {},
-            represent_id=represent_id if represent_id is not None else publishform.UNSET,
+            hero=hero if hero is not None else publishform.NIL,
         )
-        script = jsbridge.replace_script(payload["document"]["components"], title or _title_of(document),
-                                         self.font, self.stage_options or None)
+        script = jsbridge.place(payload["document"]["components"], title or heading(document),
+                                         self.font, self.options or None)
         shot = self.call(script) or {}
         if shot.get("error"):
-            raise PublishError(str(shot["error"]))
-        self.last_stage = shot
+            raise Error(str(shot["error"]))
+        self.last = shot
         return int(shot.get("skipped") or 0)
 
-    def save_draft(self) -> dict[str, Any]:
-        result = self.call(jsbridge.save_draft_script()) or {}
+    def draft(self) -> dict[str, Any]:
+        result = self.call(jsbridge.draft()) or {}
         if result.get("error"):
-            raise PublishError(f"임시저장을 못 눌렀습니다: {result['error']}")
+            raise Error(f"임시저장을 못 눌렀습니다: {result['error']}")
         self.page.wait(1.5)
         return result
 
-    def publish(self, plan: PublishPlan, *, start_url: str | None = None) -> dict[str, Any]:
+    def publish(self, plan: Plan, *, source: str | None = None) -> dict[str, Any]:
         """발행 대화상자를 몰아 발행(또는 예약)한다."""
-        dialog = dialog_plan(plan)
-        start = start_url or self.page.url
+        form = dialog(plan)
+        start = source or self.page.url
         try:
-            result = self.call(jsbridge.run_dialog_script(dialog))
+            result = self.call(jsbridge.dialog(form))
         except Exception as error:  # noqa: BLE001 — 대화상자 어느 단계든 여기로 온다
             message = str(error)
-            raise PublishBlocked(
+            raise Blocked(
                 f"발행 대화상자에서 멈췄습니다 — 발행하지 않았어요: {message}",
-                code=blocked_code_for(message),
+                code=code(message),
             ) from error
         if not isinstance(result, Mapping) or result.get("error"):
             message = str((result or {}).get("error") if isinstance(result, Mapping) else result)
-            raise PublishBlocked(
+            raise Blocked(
                 f"발행 대화상자에서 멈췄습니다 — 발행하지 않았어요: {message}",
-                code=blocked_code_for(message),
+                code=code(message),
             )
-        confirmed = self._wait_published(start, plan)
+        confirmed = self.confirm(start, plan)
         url = self.page.url if confirmed else None
-        published_tags = self.published_tags(url) if (confirmed and url and plan.tags) else None
+        published = self.published(url) if (confirmed and url and plan.tags) else None
         return {
             "confirmed": confirmed,
             "url": url,
-            "tagsMissed": int(result.get("tagsMissed") or 0),
-            "tagDetail": result.get("tagDetail") or {},
-            "publishedTags": published_tags,
+            "missed": int(result.get("missed") or 0),
+            "detail": result.get("detail") or {},
+            "tags": published,
             "steps": result.get("steps") or [],
         }
 
-    def published_tags(self, url: str, *, tries: int = 4, pause: float = 4.0) -> list[str] | None:
+    def published(self, url: str, *, tries: int = 4, pause: float = 4.0) -> list[str] | None:
         """발행된 글에 실제로 붙은 태그 — RSS 의 ``<tag>`` 로 확인한다."""
-        return verify.published_tags(self._rss, url, tries=tries, pause=pause, wait=self.page.wait)
+        return verify.published(self.rss, url, tries=tries, pause=pause, wait=self.page.wait)
 
-    def _rss(self) -> str | None:
+    def rss(self) -> str | None:
         """블로그 RSS 원문 — 같은 PC(한국 IP)에서 받는다."""
-        return verify.fetch_rss(self.blog_id)
+        return verify.rss(self.id)
 
-    def _wait_published(self, start_url: str, plan: PublishPlan) -> bool:
-        return verify.wait_published(self, start_url, plan)
+    def confirm(self, source: str, plan: Plan) -> bool:
+        return verify.confirm(self, source, plan)
 
     # -- 한 번에 ------------------------------------------------------------
     def run(
         self,
         document: Mapping[str, Any],
-        plan: PublishPlan | None = None,
+        plan: Plan | None = None,
         *,
         images: Mapping[str, Any] | Iterable[Any] | None = None,
         title: str = "",
-        represent_id: str | None = None,
-        dwell_seconds: int | None = None,
+        hero: str | None = None,
+        dwell: int | None = None,
         prepare: bool = True,
-    ) -> PublishResult:
+    ) -> Result:
         """편집기 열기 → 사진 → 링크/지도 → 문서 → (머무름) → 발행까지."""
-        plan = plan or PublishPlan()
-        self.open_editor()
+        plan = plan or Plan()
+        self.open()
         working = json.loads(json.dumps(document))  # 원본을 건드리지 않는다
-        uploads, failed = self.upload_images(working, images)
+        uploads, failed = self.upload(working, images)
         if failed:
             self.warnings.extend(failed)
-            if plan.mode != "editor" and not plan.allow_missing_images:
-                raise PublishBlocked(
+            if plan.mode != "editor" and not plan.partial:
+                raise Blocked(
                     f"사진 {len(failed)}장을 올리지 못해 발행하지 않았습니다 — {failed[0]}",
-                    code="IMAGE_MISSING",
+                    code="absent",
                     details={"failed": failed},
                 )
-        signs = self.prepare_for_publish(working) if prepare else {}
-        skipped = self.replace_document(working, uploads, title=title, represent_id=represent_id, signs=signs)
-        dwell = plan.dwell_seconds if plan.dwell_seconds is not None else self.dwell_seconds
+        signs = self.prepare(working) if prepare else {}
+        skipped = self.place(working, uploads, title=title, hero=hero, signs=signs)
+        dwell = plan.dwell if plan.dwell is not None else self.dwell
         if dwell and plan.mode in ("publish", "schedule"):
             self.page.wait(dwell)
 
-        result = PublishResult(
+        result = Result(
             ok=True,
             mode=plan.mode,
             uploaded=len(uploads),
-            failed_images=failed,
-            skipped_blocks=skipped,
+            failed=failed,
+            skipped=skipped,
             warnings=list(self.warnings),
         )
         if plan.mode == "editor":
             result.warnings.append("편집기에 넣었습니다 — 탭에서 확인한 뒤 직접 발행하세요")
             return result
         if plan.mode == "draft":
-            self.save_draft()
+            self.draft()
             result.warnings.append("임시저장을 눌렀습니다 — 네이버 글 관리에서 확인해 주세요")
             return result
         done = self.publish(plan)
-        result.tags_missed = done["tagsMissed"]
-        result.tag_detail = dict(done.get("tagDetail") or {})
+        result.missed = done["missed"]
+        result.detail = dict(done.get("detail") or {})
         result.verified = bool(done["confirmed"])
         result.url = done["url"]
-        result.published_tags = done.get("publishedTags")
-        if result.tags_missed:
-            missed = [str(tag) for tag in result.tag_detail.get("missed") or []]
+        result.published = done.get("tags")
+        if result.missed:
+            missed = [str(tag) for tag in result.detail.get("missed") or []]
             result.warnings.append(
-                "태그 %d개를 넣지 못했습니다%s" % (result.tags_missed, (": " + ", ".join(missed)) if missed else "")
+                "태그 %d개를 넣지 못했습니다%s" % (result.missed, (": " + ", ".join(missed)) if missed else "")
             )
-        extra = [str(tag) for tag in result.tag_detail.get("extra") or []]
+        extra = [str(tag) for tag in result.detail.get("extra") or []]
         if extra:
             result.warnings.append(
                 "계획에 없는 태그가 붙어 있습니다 — 발행 전에 확인하세요: " + ", ".join(extra)
             )
         if result.verified:
-            reconcile_tags(result, plan)
+            tags(result, plan)
         return result
 
 
-def _title_of(document: Mapping[str, Any]) -> str:
+def heading(document: Mapping[str, Any]) -> str:
     for component in document.get("components") or []:
         if component.get("@ctype") == "documentTitle":
             return "".join(
@@ -446,31 +446,31 @@ def _title_of(document: Mapping[str, Any]) -> str:
     return ""
 
 
-def publish_document(
+def run(
     document: Mapping[str, Any],
-    blog_id: str,
-    plan: PublishPlan | None = None,
+    id: str,
+    plan: Plan | None = None,
     *,
     images: Mapping[str, Any] | Iterable[Any] | None = None,
-    storage_state: str | Path | Mapping[str, Any] | None = None,
+    state: str | Path | Mapping[str, Any] | None = None,
     cookies: Iterable[Mapping[str, Any]] | None = None,
     headless: bool = True,
-    font: str = DEFAULT_FONT,
-    align: str = DEFAULT_ALIGN,
+    font: str = FONT,
+    align: str = ALIGN,
     title: str = "",
-    dwell_seconds: int = 0,
-) -> PublishResult:
+    dwell: int = 0,
+) -> Result:
     """한 번에 발행 — 편집기 열기부터 사진·문서·발행까지."""
-    with NaverBlogPublisher(
-        blog_id,
-        storage_state=storage_state,
+    with Publisher(
+        id,
+        state=state,
         cookies=cookies,
         headless=headless,
         font=font,
         align=align,
-        dwell_seconds=dwell_seconds,
+        dwell=dwell,
     ) as publisher:
         return publisher.run(document, plan, images=images, title=title)
 
 
-from .verify import reconcile_tags  # noqa: E402  (공개 재수출)
+from .verify import tags  # noqa: E402  (공개 재수출)

@@ -26,29 +26,29 @@ from typing import Any, Mapping
 from zoneinfo import ZoneInfo
 
 from .. import config
-from ..errors import RECEIVER_AUTH_FAILED, RECEIVER_BAD_PAYLOAD
+from ..errors import DENIED, CORRUPT
 from .store import (
-    ALLOWED_COOKIES,
-    SessionError,
-    SessionStore,
-    _restrict,
-    _cookie,
-    cookie_summary,
-    storage_state_from_cookies,
+    COOKIES,
+    Error as Native,
+    Store,
+    restrict,
+    cookie,
+    summary,
+    wrap,
 )
 
 LOGGER = logging.getLogger("nbcomponents.receiver")
-SERVICE = "nbcomponents-session-receiver"
-SCHEMA_VERSION = 1
-MAX_BODY_BYTES = 8192
-MAX_COOKIE_VALUE = 4096
-RECEIVER_DOMAINS = (".naver.com", "naver.com")
-EXTENSION_ORIGIN = re.compile(r"^chrome-extension://[a-p]{32}$")
+SERVICE = "receiver"
+SCHEMA = 1
+BODY = 8192
+COOKIE = 4096
+DOMAINS = (".naver.com", "naver.com")
+ORIGIN = re.compile(r"^chrome-extension://[a-p]{32}$")
 SEOUL = ZoneInfo("Asia/Seoul")
-TOKEN_MIN_LENGTH = 32
+LENGTH = 32
 
 
-class ReceiverError(Exception):
+class Error(Exception):
     """수신기가 요청을 거절할 때 — 상태 코드와 에러 코드를 들고 다닌다."""
 
     def __init__(self, status: int, code: str, message: str) -> None:
@@ -62,19 +62,19 @@ class ReceiverError(Exception):
 # ---------------------------------------------------------------------------
 
 
-def token_path(path: str | Path | None = None) -> Path:
-    return Path(path).expanduser() if path else config.default_token_path()
+def where(path: str | Path | None = None) -> Path:
+    return Path(path).expanduser() if path else config.pair()
 
 
-def read_token(path: str | Path | None = None) -> str | None:
-    target = token_path(path)
+def read(path: str | Path | None = None) -> str | None:
+    target = where(path)
     if not target.exists():
         return None
     token = target.read_text(encoding="utf-8").strip()
     return token or None
 
 
-def _write_secret(target: Path, text: str) -> None:
+def write(target: Path, text: str) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
     try:
         target.parent.chmod(0o700)
@@ -86,9 +86,9 @@ def _write_secret(target: Path, text: str) -> None:
             handle.write(text)
             handle.flush()
             os.fsync(handle.fileno())
-        _restrict(tmp)
+        restrict(tmp)
         os.replace(tmp, target)
-        _restrict(target)
+        restrict(target)
     finally:
         if tmp.exists():
             try:
@@ -97,20 +97,20 @@ def _write_secret(target: Path, text: str) -> None:
                 pass
 
 
-def rotate_token(path: str | Path | None = None) -> str:
+def rotate(path: str | Path | None = None) -> str:
     """새 페어링 토큰(32바이트 랜덤, URL-safe base64)."""
-    target = token_path(path)
+    target = where(path)
     token = secrets.token_urlsafe(32)
-    _write_secret(target, token + "\n")
+    write(target, token + "\n")
     return token
 
 
-def ensure_token(path: str | Path | None = None) -> tuple[str, bool]:
+def ensure(path: str | Path | None = None) -> tuple[str, bool]:
     """토큰을 읽고, 없으면 하나 만든다 → ``(토큰, 새로 만들었나)``."""
-    existing = read_token(path)
-    if existing and len(existing) >= TOKEN_MIN_LENGTH:
+    existing = read(path)
+    if existing and len(existing) >= LENGTH:
         return existing, False
-    return rotate_token(path), True
+    return rotate(path), True
 
 
 # ---------------------------------------------------------------------------
@@ -118,55 +118,55 @@ def ensure_token(path: str | Path | None = None) -> tuple[str, bool]:
 # ---------------------------------------------------------------------------
 
 
-def _now_iso(now: float | None = None) -> str:
+def stamp(now: float | None = None) -> str:
     moment = datetime.fromtimestamp(now if now is not None else time.time(), SEOUL)
     return moment.isoformat(timespec="seconds")
 
 
-def parse_payload(payload: Any, *, now: float | None = None) -> dict[str, Any]:
+def payload(payload: Any, *, now: float | None = None) -> dict[str, Any]:
     """확장이 보낸 JSON → Playwright storage_state. 잘못되면 :class:`ReceiverError`(400)."""
     stamp = now if now is not None else time.time()
     if not isinstance(payload, Mapping):
-        raise ReceiverError(400, RECEIVER_BAD_PAYLOAD, "본문이 JSON 객체가 아닙니다")
-    if payload.get("schema") != SCHEMA_VERSION:
-        raise ReceiverError(400, RECEIVER_BAD_PAYLOAD, "schema 는 1 이어야 합니다")
-    raw_cookies = payload.get("cookies")
-    if not isinstance(raw_cookies, list) or not (1 <= len(raw_cookies) <= len(ALLOWED_COOKIES)):
-        raise ReceiverError(400, RECEIVER_BAD_PAYLOAD, "cookies 는 1~2개 목록이어야 합니다")
+        raise Error(400, CORRUPT, "본문이 JSON 객체가 아닙니다")
+    if payload.get("schema") != SCHEMA:
+        raise Error(400, CORRUPT, "schema 는 1 이어야 합니다")
+    items = payload.get("cookies")
+    if not isinstance(items, list) or not (1 <= len(items) <= len(COOKIES)):
+        raise Error(400, CORRUPT, "cookies 는 1~2개 목록이어야 합니다")
 
     cookies: list[dict[str, Any]] = []
     seen: set[str] = set()
-    for item in raw_cookies:
+    for item in items:
         if not isinstance(item, Mapping):
-            raise ReceiverError(400, RECEIVER_BAD_PAYLOAD, "쿠키 항목이 사전이 아닙니다")
+            raise Error(400, CORRUPT, "쿠키 항목이 사전이 아닙니다")
         name = item.get("name")
-        if name not in ALLOWED_COOKIES:
-            raise ReceiverError(400, RECEIVER_BAD_PAYLOAD, "허용하지 않는 쿠키입니다")
+        if name not in COOKIES:
+            raise Error(400, CORRUPT, "허용하지 않는 쿠키입니다")
         if name in seen:
-            raise ReceiverError(400, RECEIVER_BAD_PAYLOAD, f"쿠키가 중복입니다: {name}")
+            raise Error(400, CORRUPT, f"쿠키가 중복입니다: {name}")
         seen.add(name)
         value = item.get("value")
         if not isinstance(value, str) or not value:
-            raise ReceiverError(400, RECEIVER_BAD_PAYLOAD, f"쿠키 값이 비었습니다: {name}")
-        if len(value) > MAX_COOKIE_VALUE:
-            raise ReceiverError(400, RECEIVER_BAD_PAYLOAD, f"쿠키 값이 너무 깁니다: {name}")
+            raise Error(400, CORRUPT, f"쿠키 값이 비었습니다: {name}")
+        if len(value) > COOKIE:
+            raise Error(400, CORRUPT, f"쿠키 값이 너무 깁니다: {name}")
         domain = str(item.get("domain") or "").lower()
-        if domain not in RECEIVER_DOMAINS:
-            raise ReceiverError(400, RECEIVER_BAD_PAYLOAD, "허용하지 않는 도메인입니다")
+        if domain not in DOMAINS:
+            raise Error(400, CORRUPT, "허용하지 않는 도메인입니다")
         if str(item.get("path") or "") != "/":
-            raise ReceiverError(400, RECEIVER_BAD_PAYLOAD, "cookie path 는 '/' 여야 합니다")
-        session_cookie = bool(item.get("session"))
+            raise Error(400, CORRUPT, "cookie path 는 '/' 여야 합니다")
+        soft = bool(item.get("session"))
         expires = -1
-        if not session_cookie:
-            raw_expiry = item.get("expirationDate")
-            if raw_expiry is not None:
-                if isinstance(raw_expiry, bool) or not isinstance(raw_expiry, (int, float)):
-                    raise ReceiverError(400, RECEIVER_BAD_PAYLOAD, "expirationDate 가 숫자가 아닙니다")
-                if float(raw_expiry) <= stamp:
-                    raise ReceiverError(400, RECEIVER_BAD_PAYLOAD, f"만료된 쿠키입니다: {name}")
-                expires = int(float(raw_expiry))
+        if not soft:
+            until = item.get("expirationDate")
+            if until is not None:
+                if isinstance(until, bool) or not isinstance(until, (int, float)):
+                    raise Error(400, CORRUPT, "expirationDate 가 숫자가 아닙니다")
+                if float(until) <= stamp:
+                    raise Error(400, CORRUPT, f"만료된 쿠키입니다: {name}")
+                expires = int(float(until))
         cookies.append(
-            _cookie(
+            cookie(
                 str(name),
                 value,
                 domain,
@@ -175,28 +175,28 @@ def parse_payload(payload: Any, *, now: float | None = None) -> dict[str, Any]:
                 secure=True,
             )
         )
-    missing = [name for name in ALLOWED_COOKIES if name not in seen]
+    missing = [name for name in COOKIES if name not in seen]
     if missing:
-        raise ReceiverError(400, RECEIVER_BAD_PAYLOAD, f"로그인 쿠키가 빠졌습니다: {', '.join(missing)}")
-    return storage_state_from_cookies(cookies)
+        raise Error(400, CORRUPT, f"로그인 쿠키가 빠졌습니다: {', '.join(missing)}")
+    return wrap(cookies)
 
 
-def _parse_content_length(headers: Any) -> int:
+def length(headers: Any) -> int:
     raw = headers.get("Content-Length")
     if raw is None:
-        raise ReceiverError(400, RECEIVER_BAD_PAYLOAD, "Content-Length 가 필요합니다")
+        raise Error(400, CORRUPT, "Content-Length 가 필요합니다")
     try:
         length = int(str(raw).strip())
     except ValueError as error:
-        raise ReceiverError(400, RECEIVER_BAD_PAYLOAD, "Content-Length 가 숫자가 아닙니다") from error
+        raise Error(400, CORRUPT, "Content-Length 가 숫자가 아닙니다") from error
     if length <= 0:
-        raise ReceiverError(400, RECEIVER_BAD_PAYLOAD, "본문이 비었습니다")
-    if length > MAX_BODY_BYTES:
-        raise ReceiverError(413, RECEIVER_BAD_PAYLOAD, f"본문이 너무 큽니다(최대 {MAX_BODY_BYTES}바이트)")
+        raise Error(400, CORRUPT, "본문이 비었습니다")
+    if length > BODY:
+        raise Error(413, CORRUPT, f"본문이 너무 큽니다(최대 {BODY}바이트)")
     return length
 
 
-class ReceiverServer(ThreadingHTTPServer):
+class Server(ThreadingHTTPServer):
     """127.0.0.1 에만 열리는 수신기 서버."""
 
     daemon_threads = True
@@ -206,24 +206,24 @@ class ReceiverServer(ThreadingHTTPServer):
         self,
         port: int,
         *,
-        session_path: str | Path | None = None,
-        token_file: str | Path | None = None,
-        expected_origin: str | None = None,
+        session: str | Path | None = None,
+        token: str | Path | None = None,
+        origin: str | None = None,
     ) -> None:
-        self.session_path = Path(session_path).expanduser() if session_path else config.default_session_path()
-        self.token_file = token_path(token_file)
-        self.expected_origin = expected_origin
-        super().__init__(("127.0.0.1", int(port)), ReceiverHandler)
+        self.session = Path(session).expanduser() if session else config.path()
+        self.token = where(token)
+        self.origin = origin
+        super().__init__(("127.0.0.1", int(port)), Handler)
 
     @property
     def port(self) -> int:
         return int(self.server_address[1])
 
 
-class ReceiverHandler(BaseHTTPRequestHandler):
-    server: ReceiverServer  # type: ignore[assignment]
+class Handler(BaseHTTPRequestHandler):
+    server: Server  # type: ignore[assignment]
     protocol_version = "HTTP/1.1"
-    server_version = "nbcomponents-session-receiver"
+    server_version = "receiver"
     sys_version = ""
 
     # -- 공통 --------------------------------------------------------------
@@ -231,7 +231,7 @@ class ReceiverHandler(BaseHTTPRequestHandler):
         # 기본 핸들러는 요청 줄 전체를 남긴다 — 여기서는 짧게 남긴다(쿠키 값 금지)
         LOGGER.info("%s %s", self.address_string(), fmt % args)
 
-    def _send(self, status: int, payload: Mapping[str, Any], *, headers: Mapping[str, str] | None = None) -> None:
+    def send(self, status: int, payload: Mapping[str, Any], *, headers: Mapping[str, str] | None = None) -> None:
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -243,43 +243,43 @@ class ReceiverHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def _error(self, error: ReceiverError, *, headers: Mapping[str, str] | None = None) -> None:
+    def reject(self, error: Error, *, headers: Mapping[str, str] | None = None) -> None:
         LOGGER.info("reject %s %s -> %s %s", self.command, self.path, error.status, error.code)
-        self._send(error.status, {"ok": False, "code": error.code, "error": str(error)}, headers=headers)
+        self.send(error.status, {"ok": False, "code": error.code, "error": str(error)}, headers=headers)
 
-    def _check_host(self) -> None:
+    def host(self) -> None:
         host = str(self.headers.get("Host") or "").strip().lower()
         allowed = {f"127.0.0.1:{self.server.port}", f"localhost:{self.server.port}"}
         if host not in allowed:
-            raise ReceiverError(403, RECEIVER_AUTH_FAILED, "허용하지 않는 Host 입니다")
+            raise Error(403, DENIED, "허용하지 않는 Host 입니다")
 
-    def _check_origin(self) -> str:
+    def origin(self) -> str:
         origin = str(self.headers.get("Origin") or "").strip()
-        if not EXTENSION_ORIGIN.match(origin):
-            raise ReceiverError(403, RECEIVER_AUTH_FAILED, "브라우저 확장 출처가 아닙니다")
-        if self.server.expected_origin and origin != self.server.expected_origin:
-            raise ReceiverError(403, RECEIVER_AUTH_FAILED, "페어링된 확장이 아닙니다")
+        if not ORIGIN.match(origin):
+            raise Error(403, DENIED, "브라우저 확장 출처가 아닙니다")
+        if self.server.origin and origin != self.server.origin:
+            raise Error(403, DENIED, "페어링된 확장이 아닙니다")
         return origin
 
-    def _check_token(self) -> None:
+    def token(self) -> None:
         header = str(self.headers.get("Authorization") or "")
-        scheme, _, value = header.partition(" ")
-        token = read_token(self.server.token_file)
+        scheme, unused, value = header.partition(" ")
+        token = read(self.server.token)
         if scheme.lower() != "bearer" or not token or not value:
-            raise ReceiverError(401, RECEIVER_AUTH_FAILED, "페어링 토큰이 필요합니다")
+            raise Error(401, DENIED, "페어링 토큰이 필요합니다")
         if not hmac.compare_digest(value.strip(), token):
-            raise ReceiverError(401, RECEIVER_AUTH_FAILED, "페어링 토큰이 맞지 않습니다")
+            raise Error(401, DENIED, "페어링 토큰이 맞지 않습니다")
 
     # -- 메서드 ------------------------------------------------------------
     def do_OPTIONS(self) -> None:  # noqa: N802
         try:
-            self._check_host()
-            origin = self._check_origin()
-        except ReceiverError as error:
-            self._error(error)
+            self.host()
+            origin = self.origin()
+        except Error as error:
+            self.reject(error)
             return
         if self.path.split("?", 1)[0] != "/v1/session":
-            self._send(404, {"ok": False, "code": "NOT_FOUND", "error": "없는 경로입니다"})
+            self.send(404, {"ok": False, "code": "unknown", "error": "없는 경로입니다"})
             return
         self.send_response(204)
         self.send_header("Access-Control-Allow-Origin", origin)
@@ -292,88 +292,88 @@ class ReceiverHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:  # noqa: N802
         try:
-            self._check_host()
-        except ReceiverError as error:
-            self._error(error)
+            self.host()
+        except Error as error:
+            self.reject(error)
             return
         if self.path.split("?", 1)[0] == "/v1/health":
-            self._send(200, {"ok": True, "service": SERVICE})
+            self.send(200, {"ok": True, "service": SERVICE})
             return
-        self._send(404, {"ok": False, "code": "NOT_FOUND", "error": "없는 경로입니다"})
+        self.send(404, {"ok": False, "code": "unknown", "error": "없는 경로입니다"})
 
     def do_POST(self) -> None:  # noqa: N802
         try:
-            self._check_host()
-            self._check_origin()
-            self._check_token()
+            self.host()
+            self.origin()
+            self.token()
             if self.path.split("?", 1)[0] != "/v1/session":
-                raise ReceiverError(404, "NOT_FOUND", "없는 경로입니다")
-            length = _parse_content_length(self.headers)
-            content_type = str(self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
-            if content_type != "application/json":
-                raise ReceiverError(400, RECEIVER_BAD_PAYLOAD, "Content-Type 은 application/json 이어야 합니다")
-            raw = self.rfile.read(length)
+                raise Error(404, "unknown", "없는 경로입니다")
+            size = length(self.headers)
+            kind = str(self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+            if kind != "application/json":
+                raise Error(400, CORRUPT, "Content-Type 은 application/json 이어야 합니다")
+            raw = self.rfile.read(size)
             try:
-                payload = json.loads(raw.decode("utf-8"))
+                body = json.loads(raw.decode("utf-8"))
             except (UnicodeDecodeError, json.JSONDecodeError) as error:
-                raise ReceiverError(400, RECEIVER_BAD_PAYLOAD, "본문 JSON 을 읽지 못했습니다") from error
-            state = parse_payload(payload)
-        except ReceiverError as error:
-            self._error(error)
+                raise Error(400, CORRUPT, "본문 JSON 을 읽지 못했습니다") from error
+            state = payload(body)
+        except Error as error:
+            self.reject(error)
             return
 
-        store = SessionStore(self.server.session_path)
+        store = Store(self.server.session)
         try:
             saved = store.save(state)
-        except SessionError as error:
-            self._error(ReceiverError(400, RECEIVER_BAD_PAYLOAD, str(error)))
+        except Native as error:
+            self.reject(Error(400, CORRUPT, str(error)))
             return
-        summary = cookie_summary(state)
-        LOGGER.info("saved session cookies=%d names=%s", summary["cookies"], ",".join(summary["names"]))
-        self._send(
+        meta = summary(state)
+        LOGGER.info("saved session cookies=%d names=%s", meta["cookies"], ",".join(meta["names"]))
+        self.send(
             200,
             {
                 "ok": True,
-                "savedAt": _now_iso(),
-                "hasLogin": True,
-                "names": summary["names"],
-                "expiresAt": summary["expires_at"],
+                "saved": stamp(),
+                "valid": True,
+                "names": meta["names"],
+                "expires": meta["expires"],
             },
         )
 
 
-def make_server(
-    port: int = config.DEFAULT_RECEIVER_PORT,
+def make(
+    port: int = config.PORT,
     *,
-    session_path: str | Path | None = None,
-    token_file: str | Path | None = None,
-    expected_origin: str | None = None,
-) -> ReceiverServer:
+    session: str | Path | None = None,
+    token: str | Path | None = None,
+    origin: str | None = None,
+) -> Server:
     """수신기 서버를 만든다(아직 돌리지 않음). 토큰이 없으면 만든다."""
-    ensure_token(token_file)
-    return ReceiverServer(
+    ensure(token)
+    return Server(
         int(port),
-        session_path=session_path,
-        token_file=token_file,
-        expected_origin=expected_origin,
+        session=session,
+        token=token,
+        origin=origin,
     )
 
 
 def serve(
     port: int | None = None,
     *,
-    session_path: str | Path | None = None,
-    token_file: str | Path | None = None,
+    session: str | Path | None = None,
+    token: str | Path | None = None,
 ) -> int:
     """수신기를 이 프로세스에서 계속 돌린다(``components.session.serve()``)."""
-    server = make_server(config.DEFAULT_RECEIVER_PORT if port is None else int(port),
-                         session_path=session_path, token_file=token_file)
+    server = make(config.PORT if port is None else int(port),
+                         session=session, token=token)
     info = {
         "ok": True,
         "service": SERVICE,
         "url": f"http://127.0.0.1:{server.port}",
-        "sessionFile": str(server.session_path),
-        "tokenFile": str(server.token_file),
+        "session": str(server.session),
+        "token": str(server.token),
     }
     print(json.dumps(info, ensure_ascii=False), flush=True)
     try:
@@ -389,10 +389,10 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     parser = argparse.ArgumentParser(prog="components.session.receiver", description="확장 세션 loopback 수신기")
     parser.add_argument("--port", type=int, default=None)
-    parser.add_argument("--session-file", default=None)
-    parser.add_argument("--token-file", default=None)
+    parser.add_argument("--sessionfile", default=None)
+    parser.add_argument("--tokenfile", default=None)
     args = parser.parse_args(argv)
-    return serve(args.port, session_path=args.session_file, token_file=args.token_file)
+    return serve(args.port, session=args.session, token=args.token)
 
 
 if __name__ == "__main__":  # pragma: no cover

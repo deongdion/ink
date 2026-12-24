@@ -2,7 +2,7 @@
   // 문맥 · 편집기 · 준비 확인
   // -------------------------------------------------------------------
   function ctx() {
-    var frame = document.querySelector(SELECTORS.mainFrame);
+    var frame = document.querySelector(SELECTORS.frame);
     if (frame && frame.contentDocument) {
       return { doc: frame.contentDocument, win: frame.contentWindow, framed: true };
     }
@@ -22,29 +22,29 @@
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 
   function probe() {
-    var frame = document.querySelector(SELECTORS.mainFrame);
+    var frame = document.querySelector(SELECTORS.frame);
     if (!frame) {
       // postwrite 로 바로 열면 편집기가 iframe 없이 최상위 창에 바로 뜨는 경우가 있다.
       // 그때도 SmartEditor 는 window 에 있으므로 같은 자리에서 준비 상태를 답한다.
       var top = null;
-      try { top = window.SmartEditor; } catch (e) { return { ready: false, stage: 'page-cross' }; }
-      if (!top) return { ready: false, stage: 'page-' + document.readyState, framed: false };
-      var topEditor = se();
+      try { top = window.SmartEditor; } catch (e) { return { ready: false, stage: 'page' }; }
+      if (!top) return { ready: false, stage: 'page' + document.readyState, framed: false };
+      var editor = se();
       return {
-        ready: Boolean(topEditor && topEditor._documentService),
-        stage: topEditor ? 'editor' : 'se-loaded',
+        ready: Boolean(editor && editor._documentService),
+        stage: editor ? 'editor' : 'loaded',
         framed: false
       };
     }
     var win = null;
-    try { win = frame.contentWindow; } catch (e) { return { ready: false, stage: 'frame-cross', framed: true }; }
+    try { win = frame.contentWindow; } catch (e) { return { ready: false, stage: 'frame', framed: true }; }
     if (!win || !win.SmartEditor) {
       var inner = '?';
       try { inner = frame.contentDocument ? frame.contentDocument.readyState : '?'; } catch (e) {}
       return { ready: false, stage: 'frame-' + inner, framed: true };
     }
     var ed = se();
-    return { ready: Boolean(ed && ed._documentService), stage: ed ? 'editor' : 'se-loaded', framed: true };
+    return { ready: Boolean(ed && ed._documentService), stage: ed ? 'editor' : 'loaded', framed: true };
   }
 
   function dismiss() {
@@ -56,11 +56,11 @@
       autosave = c.win.performance.getEntriesByType('resource')
         .some(function (e) { return /RabbitAutoSaveRead/.test(e.name) && e.responseEnd > 0; });
     } catch (e) {}
-    var boxes = fd.querySelectorAll(SELECTORS.popupBoxes);
+    var boxes = fd.querySelectorAll(SELECTORS.popups);
     for (var i = 0; i < boxes.length; i += 1) {
       var box = boxes[i];
-      if (!isVisible(box)) continue;
-      if (!TEXT.resumeDraft.test(box.textContent || '')) continue;
+      if (!shown(box)) continue;
+      if (!TEXT.resume.test(box.textContent || '')) continue;
       var buttons = box.querySelectorAll(SELECTORS.buttons);
       for (var j = 0; j < buttons.length; j += 1) {
         if ((buttons[j].textContent || '').trim() === TEXT.cancel) {
@@ -69,29 +69,29 @@
         }
       }
     }
-    var alerts = fd.querySelectorAll(SELECTORS.alertBoxes);
+    var alerts = fd.querySelectorAll(SELECTORS.alerts);
     for (var k = 0; k < alerts.length; k += 1) {
       var alert = alerts[k];
-      if (!isVisible(alert)) continue;
+      if (!shown(alert)) continue;
       var text = (alert.textContent || '').replace(/\s+/g, ' ').trim();
-      if (!TEXT.uploadFailure.test(text)) continue;
+      if (!TEXT.failure.test(text)) continue;
       var confirm = alert.querySelector('.se-popup-button-confirm');
       if (!confirm) {
         var all = alert.querySelectorAll(SELECTORS.buttons);
         for (var m = 0; m < all.length; m += 1) {
-          if (TEXT.confirmWords.test((all[m].textContent || '').trim())) { confirm = all[m]; break; }
+          if (TEXT.confirm.test((all[m].textContent || '').trim())) { confirm = all[m]; break; }
         }
       }
       if (!confirm) confirm = alert.querySelector('.se-popup-close-button');
       if (confirm) {
         confirm.click();
-        return { state: 'dismissed', uploadFailed: true, text: text.slice(0, 120), autosave: autosave };
+        return { state: 'dismissed', failed: true, text: text.slice(0, 120), autosave: autosave };
       }
     }
     return { state: 'none', autosave: autosave };
   }
 
-  function modelImages() {
+  function models() {
     var ed = se();
     if (!ed || !ed._documentService) return [];
     var comps = ed._documentService.getDocumentData().document.components || [];
@@ -107,7 +107,7 @@
       });
   }
 
-  function allComponents() {
+  function parts() {
     var ed = se();
     if (!ed || !ed._documentService) return [];
     return (ed._documentService.getDocumentData().document.components || []).map(function (c) {
@@ -115,7 +115,7 @@
     });
   }
 
-  function titleText() {
+  function title() {
     var ed = se();
     if (!ed || !ed._documentService) return '';
     var title = (ed._documentService.getDocumentData().document.components || [])

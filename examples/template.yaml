@@ -1,7 +1,7 @@
 name: review
 description: 후기·리뷰 — 도입 → 사진 → 본문 → 인용 → 큰 제목 → 표 → 총평
 version: 1
-textStyle: {}
+style: {}
 blocks:
 - type: text
   pinned: head
@@ -9,7 +9,7 @@ blocks:
 - type: image
 - type: text
 - type: quote
-  pinned: default_center
+  pinned: defaultcenter
 - type: text
   pinned: section
 - type: image

@@ -1,9 +1,9 @@
-"""Tiny blog_id cache living next to the session file.
+"""Tiny blogid cache living next to the session file.
 
 The cache is tied to the current session cookies through a one-way SHA-256
 fingerprint, so it is automatically stale whenever the session changes
 (receiver POST, ``session.save``, ``session.clear``). It never stores cookie
-values — only ``blog_id``, ``nick_name``, ``checked_at`` and the fingerprint.
+values — only ``blogid``, ``nickname``, ``checkedat`` and the fingerprint.
 """
 
 from __future__ import annotations
@@ -16,18 +16,18 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
-META_VERSION = 1
+VERSION = 1
 
 
-def meta_path(session_path: str | Path) -> Path:
-    """Sibling metadata path: ``storage_state.json`` → ``storage_state.meta.json``."""
-    path = Path(session_path).expanduser()
+def sibling(session: str | Path) -> Path:
+    """Sibling metadata path: ``state.json`` → ``state.meta.json``."""
+    path = Path(session).expanduser()
     if path.suffix.lower() == ".json":
         return path.with_name(path.stem + ".meta.json")
     return path.with_name(path.name + ".meta.json")
 
 
-def session_fingerprint(cookies: Iterable[Mapping[str, Any]] | Mapping[str, Any] | None) -> str:
+def fingerprint(cookies: Iterable[Mapping[str, Any]] | Mapping[str, Any] | None) -> str:
     """One-way fingerprint of the allowed session cookies (name=value pairs)."""
     if isinstance(cookies, Mapping):
         cookies = cookies.get("cookies") or []
@@ -42,9 +42,9 @@ def session_fingerprint(cookies: Iterable[Mapping[str, Any]] | Mapping[str, Any]
     return digest.hexdigest()
 
 
-def read_meta(session_path: str | Path, cookies: Any = None) -> dict[str, Any] | None:
+def read(session: str | Path, cookies: Any = None) -> dict[str, Any] | None:
     """Return the cached metadata if it matches the current session cookies."""
-    path = meta_path(session_path)
+    path = sibling(session)
     if not path.exists():
         return None
     try:
@@ -53,39 +53,39 @@ def read_meta(session_path: str | Path, cookies: Any = None) -> dict[str, Any] |
         return None
     if not isinstance(data, Mapping):
         return None
-    if cookies is not None and data.get("fingerprint") != session_fingerprint(cookies):
+    if cookies is not None and data.get("fingerprint") != fingerprint(cookies):
         return None
-    blog_id = str(data.get("blog_id") or "").strip()
-    if not blog_id:
+    id = str(data.get("id") or "").strip()
+    if not id:
         return None
     return {
-        "blog_id": blog_id,
-        "nick_name": data.get("nick_name") or None,
-        "checked_at": data.get("checked_at"),
+        "id": id,
+        "nick": data.get("nick") or None,
+        "checked": data.get("checked"),
         "fingerprint": data.get("fingerprint"),
     }
 
 
-def write_meta(
-    session_path: str | Path,
+def write(
+    session: str | Path,
     cookies: Any,
-    blog_id: str,
-    nick_name: str | None = None,
+    id: str,
+    nickname: str | None = None,
     *,
-    checked_at: str | None = None,
+    now: str | None = None,
 ) -> dict[str, Any]:
-    """Store the blog_id cache atomically — never writes cookie values."""
-    blog_id = str(blog_id or "").strip()
-    if not blog_id:
-        raise ValueError("blog_id 가 비었습니다")
+    """Store the blogid cache atomically — never writes cookie values."""
+    id = str(id or "").strip()
+    if not id:
+        raise ValueError("blogid 가 비었습니다")
     payload = {
-        "version": META_VERSION,
-        "blog_id": blog_id,
-        "nick_name": nick_name or None,
-        "checked_at": checked_at or datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "fingerprint": session_fingerprint(cookies),
+        "version": VERSION,
+        "id": id,
+        "nick": nickname or None,
+        "checked": now or datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "fingerprint": fingerprint(cookies),
     }
-    target = meta_path(session_path)
+    target = sibling(session)
     target.parent.mkdir(parents=True, exist_ok=True)
     tmp = target.with_name(f".{target.name}.{os.getpid()}.tmp")
     try:
@@ -107,9 +107,9 @@ def write_meta(
     return dict(payload)
 
 
-def clear_meta(session_path: str | Path) -> bool:
+def clear(session: str | Path) -> bool:
     """Remove the sibling metadata file. Returns True if something was removed."""
-    path = meta_path(session_path)
+    path = sibling(session)
     if path.exists():
         try:
             path.unlink()

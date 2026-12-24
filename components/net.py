@@ -4,7 +4,7 @@
 붙인다). 표준 라이브러리만 쓴다 — 이 패키지의 핵심 의존성은 PyYAML 하나뿐이다.
 
 응답 몇 가지는 JSON 앞에 ``)]}',`` 같은 가드 문자열을 붙여 온다(네이버가
-스크립트 삽입을 막으려고 쓰는 관례). :func:`parse_json` 이 걷어낸다.
+스크립트 삽입을 막으려고 쓰는 관례). :func:`parsejson` 이 걷어낸다.
 """
 
 from __future__ import annotations
@@ -16,22 +16,22 @@ import urllib.parse
 import urllib.request
 from typing import Any, Callable, Iterable, Mapping
 
-UA_PC = (
+AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/140.0 Safari/537.36"
 )
-UA_MOBILE = (
+PHONE = (
     "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 "
     "(KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
 )
-ACCEPT_JSON = "application/json, text/plain, */*"
-ACCEPT_HTML = (
+JSON = "application/json, text/plain, */*"
+HTML = (
     "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,"
     "image/webp,image/apng,*/*;q=0.8"
 )
 
 
-class NetError(RuntimeError):
+class Error(RuntimeError):
     """네이버가 응답하지 않거나 막았을 때."""
 
     def __init__(self, message: str, *, status: int = 0, url: str = "") -> None:
@@ -40,7 +40,7 @@ class NetError(RuntimeError):
         self.url = url
 
 
-def parse_json(text: str) -> Any:
+def parse(text: str) -> Any:
     """JSON 앞의 가드(``)]}',``)와 BOM 을 걷어내고 읽는다."""
     raw = (text or "").lstrip("\ufeff \t\r\n")
     for guard in ("while(1);", "for(;;);", ")]}',"):
@@ -53,14 +53,14 @@ def parse_json(text: str) -> Any:
     try:
         return json.loads(raw)
     except json.JSONDecodeError as error:
-        raise NetError(f"JSON 응답을 읽지 못했습니다: {error}") from error
+        raise Error(f"JSON 응답을 읽지 못했습니다: {error}") from error
 
 
-def cookie_header(
+def header(
     *,
     cookies: Iterable[Mapping[str, Any]] | None = None,
     cookie: str | None = None,
-    storage_state: Mapping[str, Any] | str | None = None,
+    state: Mapping[str, Any] | str | None = None,
 ) -> str:
     """세션·쿠키 문자열 → ``Cookie`` 헤더 값. 값은 밖으로 내보내지 않는다."""
     if cookie:
@@ -68,23 +68,23 @@ def cookie_header(
     pairs: list[str] = []
     if cookies:
         pairs = [f"{item.get('name')}={item.get('value')}" for item in cookies if item.get("name")]
-    elif storage_state is not None:
-        state: Mapping[str, Any] | None
-        if isinstance(storage_state, Mapping):
-            state = storage_state
+    elif state is not None:
+        data: Mapping[str, Any] | None
+        if isinstance(state, Mapping):
+            data = state
         else:
-            from .session.store import load_storage_state
+            from .session.store import readstate
 
-            state = load_storage_state(storage_state)
+            data = readstate(state)
         now = time.time()
         allowed = None
         try:
-            from .session.store import ALLOWED_COOKIES
+            from .session.store import COOKIES
 
-            allowed = set(ALLOWED_COOKIES)
+            allowed = set(COOKIES)
         except Exception:  # noqa: BLE001 — 옛 호출 호환
             allowed = None
-        for item in (state or {}).get("cookies") or []:
+        for item in (data or {}).get("cookies") or []:
             name = item.get("name")
             if not name:
                 continue
@@ -102,7 +102,7 @@ def cookie_header(
     return "; ".join(pairs)
 
 
-def fetch_text(
+def text(
     url: str,
     *,
     headers: Mapping[str, str] | None = None,
@@ -111,11 +111,11 @@ def fetch_text(
     encoding: str | None = None,
 ) -> str:
     """주소 하나를 읽어 글자로 돌려준다."""
-    request = _request(url, headers=headers, cookie=cookie)
-    return _open(request, url, timeout=timeout, encoding=encoding)
+    request = send(url, headers=headers, cookie=cookie)
+    return open(request, url, timeout=timeout, encoding=encoding)
 
 
-def post_form(
+def form(
     url: str,
     fields: Mapping[str, Any],
     *,
@@ -128,25 +128,25 @@ def post_form(
     body = urllib.parse.urlencode({key: value for key, value in fields.items()}).encode("utf-8")
     merged = {"Content-Type": "application/x-www-form-urlencoded; charset=UTF-8"}
     merged.update(headers or {})
-    request = _request(url, headers=merged, cookie=cookie, data=body)
-    return _open(request, url, timeout=timeout, encoding=encoding)
+    request = send(url, headers=merged, cookie=cookie, data=body)
+    return open(request, url, timeout=timeout, encoding=encoding)
 
 
-def _request(
+def send(
     url: str,
     *,
     headers: Mapping[str, str] | None,
     cookie: str | None,
     data: bytes | None = None,
 ) -> urllib.request.Request:
-    request_headers = {"User-Agent": UA_PC, "Accept": ACCEPT_JSON, "Accept-Language": "ko-KR,ko;q=0.9"}
-    request_headers.update(headers or {})
+    requestheaders = {"User-Agent": AGENT, "Accept": JSON, "Accept-Language": "ko-KR,ko;q=0.9"}
+    requestheaders.update(headers or {})
     if cookie:
-        request_headers["Cookie"] = cookie
-    return urllib.request.Request(url, data=data, headers=request_headers)
+        requestheaders["Cookie"] = cookie
+    return urllib.request.Request(url, data=data, headers=requestheaders)
 
 
-def _open(
+def open(
     request: urllib.request.Request,
     url: str,
     *,
@@ -164,13 +164,13 @@ def _open(
             body = error.read().decode("utf-8", "replace")[:300]
         except Exception:  # noqa: BLE001
             pass
-        raise NetError(f"HTTP {error.code} — {url} {body}".strip(), status=error.code, url=url) from error
+        raise Error(f"HTTP {error.code} — {url} {body}".strip(), status=error.code, url=url) from error
     except urllib.error.URLError as error:
-        raise NetError(f"연결하지 못했습니다: {error.reason} — {url}", url=url) from error
+        raise Error(f"연결하지 못했습니다: {error.reason} — {url}", url=url) from error
     return data.decode(encoding or charset, "replace")
 
 
-def fetch_json(
+def fetch(
     url: str,
     *,
     headers: Mapping[str, str] | None = None,
@@ -179,15 +179,15 @@ def fetch_json(
     fetcher: "Callable[..., str] | None" = None,
 ) -> Any:
     """주소 하나를 읽어 JSON 으로 푼다(``)]}',`` 가드 걷어냄)."""
-    fetch = fetcher or fetch_text
-    return parse_json(fetch(url, headers=headers, cookie=cookie, timeout=timeout))
+    fetch = fetcher or text
+    return parse(fetch(url, headers=headers, cookie=cookie, timeout=timeout))
 
 
 def quote(value: str) -> str:
     return urllib.parse.quote(str(value), safe="")
 
 
-def with_params(url: str, params: Mapping[str, Any] | None) -> str:
+def params(url: str, params: Mapping[str, Any] | None) -> str:
     """빈 값은 빼고 쿼리를 붙인다."""
     if not params:
         return url

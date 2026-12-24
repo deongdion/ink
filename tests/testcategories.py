@@ -6,12 +6,12 @@ import pytest
 
 from components import net
 from components.categories import (
-    CategoryError,
-    category_result,
-    fetch_categories,
-    flat_names,
-    parse_categories,
-    summary_lines,
+    Error,
+    shape,
+    fetch,
+    names,
+    parse,
+    lines,
 )
 
 PAYLOAD = {
@@ -33,46 +33,46 @@ PAYLOAD = {
 }
 
 
-def test_parse_categories_keeps_tree_and_parent_name() -> None:
-    flat = parse_categories(PAYLOAD)
+def testinformation() -> None:
+    flat = parse(PAYLOAD)
     assert [item.no for item in flat] == ["1", "24", "12", "14", "10", "13", "30"]
     child = next(item for item in flat if item.no == "24")
-    assert (child.parent_no, child.parent_name, child.depth) == ("1", "여행 준비", 1)
+    assert (child.parent, child.ancestor, child.depth) == ("1", "여행 준비", 1)
     assert child.path == "여행 준비 > 출국 준비"
 
 
-def test_duplicate_names_are_distinguished_by_parent() -> None:
-    flat = parse_categories(PAYLOAD)
+def testcontact() -> None:
+    flat = parse(PAYLOAD)
     asia = [item for item in flat if item.name == "아시아"]
     assert len(asia) == 2
-    assert {item.parent_name for item in asia} == {"항공권 정보", "여행지 소개"}
+    assert {item.ancestor for item in asia} == {"항공권 정보", "여행지 소개"}
     assert {item.no for item in asia} == {"14", "13"}
 
 
-def test_hidden_and_missing_parent() -> None:
-    flat = parse_categories(PAYLOAD)
-    assert all(item.category_type != "S" for item in flat)
+def testparent() -> None:
+    flat = parse(PAYLOAD)
+    assert all(item.type != "S" for item in flat)
     orphan = next(item for item in flat if item.no == "30")
-    assert orphan.parent_no == "" and orphan.depth == 0 and orphan.path == "고아 분류"
+    assert orphan.parent == "" and orphan.depth == 0 and orphan.path == "고아 분류"
 
 
-def test_category_result_tree_and_total() -> None:
-    result = category_result("myblog", PAYLOAD)
+def testtotal() -> None:
+    result = shape("myblog", PAYLOAD)
     assert result["count"] == 7
-    assert result["postCount"] == 42
+    assert result["posts"] == 42
     roots = {node["name"]: node for node in result["tree"]}
     assert set(roots) == {"여행 준비", "항공권 정보", "여행지 소개", "고아 분류"}
-    assert roots["항공권 정보"]["children"][0]["parentName"] == "항공권 정보"
-    assert flat_names(result)[1] == "여행 준비 > 출국 준비"
+    assert roots["항공권 정보"]["children"][0]["ancestor"] == "항공권 정보"
+    assert names(result)[1] == "여행 준비 > 출국 준비"
 
 
-def test_summary_lines_show_indent() -> None:
-    text = summary_lines(category_result("myblog", PAYLOAD))
+def testindent() -> None:
+    text = lines(shape("myblog", PAYLOAD))
     assert "카테고리 7개" in text
     assert "  - 출국 준비 (24)" in text
 
 
-def test_fetch_categories_uses_api_and_cookie() -> None:
+def testbusiness() -> None:
     seen: dict[str, object] = {}
 
     def fake(url: str, **kwargs: object) -> str:
@@ -81,9 +81,9 @@ def test_fetch_categories_uses_api_and_cookie() -> None:
         seen["cookie"] = kwargs.get("cookie")
         return json.dumps(PAYLOAD, ensure_ascii=False)
 
-    result = fetch_categories(
+    result = fetch(
         "my blog",
-        storage_state={"cookies": [{"name": "NID_AUT", "value": "abc", "domain": ".naver.com", "expires": -1}]},
+        state={"cookies": [{"name": "NID_AUT", "value": "abc", "domain": ".naver.com", "expires": -1}]},
         fetcher=fake,
     )
     assert seen["url"] == "https://m.blog.naver.com/api/blogs/my%20blog/category-list"
@@ -92,24 +92,24 @@ def test_fetch_categories_uses_api_and_cookie() -> None:
     assert result["count"] == 7
 
 
-def test_fetch_categories_reads_guarded_json() -> None:
+def testonline() -> None:
     def fake(url: str, **kwargs: object) -> str:
         return ")]}',\n" + json.dumps(PAYLOAD, ensure_ascii=False)
 
-    assert fetch_categories("myblog", fetcher=fake)["blogId"] == "myblog"
+    assert fetch("myblog", fetcher=fake)["blog"] == "myblog"
 
 
-def test_fetch_categories_404_becomes_category_error() -> None:
+def testservices() -> None:
     def fake(url: str, **kwargs: object) -> str:
-        raise net.NetError("HTTP 404", status=404)
+        raise net.Error("HTTP 404", status=404)
 
-    with pytest.raises(CategoryError) as caught:
-        fetch_categories("nobody", fetcher=fake)
+    with pytest.raises(Error) as caught:
+        fetch("nobody", fetcher=fake)
     assert "찾지 못했습니다" in str(caught.value)
 
 
-def test_parse_categories_failure() -> None:
-    with pytest.raises(CategoryError):
-        parse_categories({"isSuccess": False, "result": {}})
-    with pytest.raises(CategoryError):
-        parse_categories({"isSuccess": True})
+def testsome() -> None:
+    with pytest.raises(Error):
+        parse({"isSuccess": False, "result": {}})
+    with pytest.raises(Error):
+        parse({"isSuccess": True})

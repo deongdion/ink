@@ -4,63 +4,63 @@ from __future__ import annotations
 
 import pytest
 
-from components.content.variation import StyleProfile, spread
+from components.content.variation import Profile, spread
 
 
-def test_defaults_are_valid() -> None:
-    profile = StyleProfile()
-    assert profile.font in StyleProfile.FONTS
-    assert profile.body_size in StyleProfile.BODY_SIZES
-    assert profile.line_layout in StyleProfile.LINE_LAYOUTS
-    assert profile.og_layout in StyleProfile.OG_LAYOUTS
-    assert profile.heading_size == "fs19"  # 소제목(인용구) 기본 크기
+def testvalid() -> None:
+    profile = Profile()
+    assert profile.font in Profile.FONTS
+    assert profile.body in Profile.SIZES
+    assert profile.line in Profile.LINES
+    assert profile.card in Profile.CARDS
+    assert profile.head == "fs19"  # 소제목(인용구) 기본 크기
 
 
-def test_random_spreads_across_options() -> None:
-    profiles = [StyleProfile.random(seed=index) for index in range(24)]
+def testoption() -> None:
+    profiles = [Profile.random(seed=index) for index in range(24)]
     counts = spread(profiles)
-    for font in StyleProfile.FONTS:
+    for font in Profile.FONTS:
         assert counts.get(f"font={font}", 0) >= 2, counts
-    assert counts.get("body_size=fs15", 0) and counts.get("body_size=fs16", 0)
-    lines = {profile.line_layout for profile in profiles}
+    assert counts.get("body=fs15", 0) and counts.get("body=fs16", 0)
+    lines = {profile.line for profile in profiles}
     assert len(lines) >= 3, lines
     # 좌/우 배치는 스마트에디터가 썸네일을 버려(2026-12-10 실측) 고르지 않는다
-    layouts = {profile.og_layout for profile in profiles}
-    assert layouts == {"large_image"}, layouts
+    layouts = {profile.card for profile in profiles}
+    assert layouts == {"largeimage"}, layouts
 
 
-def test_side_layouts_still_valid_but_never_picked() -> None:
-    profile = StyleProfile(og_layout="image_left")  # 예전에 만든 문서·수동 지정은 그대로 둔다
-    assert profile.og_layout == "image_left"
-    assert StyleProfile.OG_PICK == ("large_image",)
-    assert "image_left" not in StyleProfile.OG_PICK
+def testpicked() -> None:
+    profile = Profile(card="imageleft")  # 예전에 만든 문서·수동 지정은 그대로 둔다
+    assert profile.card == "imageleft"
+    assert Profile.PICK == ("largeimage",)
+    assert "imageleft" not in Profile.PICK
 
 
-def test_avoid_skips_recent_profile() -> None:
-    base = StyleProfile.random(seed=1)
-    same = StyleProfile(font=base.font, body_size=base.body_size, text_color=base.text_color,
-                        line_layout=base.line_layout, og_layout=base.og_layout)
-    other = StyleProfile.random(seed=1, avoid=[same])
+def testprofile() -> None:
+    base = Profile.random(seed=1)
+    same = Profile(font=base.font, body=base.body, ink=base.ink,
+                        line=base.line, card=base.card)
+    other = Profile.random(seed=1, avoid=[same])
     assert other.key != base.key
 
 
-def test_invalid_value_rejected() -> None:
+def testrejected() -> None:
     with pytest.raises(ValueError):
-        StyleProfile(font="comicsans")
+        Profile(font="comicsans")
     with pytest.raises(ValueError):
-        StyleProfile(line_layout="line9")
+        Profile(line="line9")
     with pytest.raises(ValueError):
-        StyleProfile(og_layout="video")
+        Profile(card="video")
 
 
-def test_styles_carry_font_and_size() -> None:
-    profile = StyleProfile(font="nanummyeongjo", body_size="fs16", text_color="#222222")
-    body = profile.text_style()
+def testsize() -> None:
+    profile = Profile(font="nanummyeongjo", body="fs16", ink="#222222")
+    body = profile.sheet()
     assert body["fontFamily"] == "nanummyeongjo"
     assert body["fontSizeCode"] == "fs16"
     assert body["color"] == "#222222"
     assert "bold" not in body
-    heading = profile.heading_style()
+    heading = profile.heading()
     assert heading["bold"] is True and heading["fontSizeCode"] == "fs19"
     assert profile.describe().startswith("nanummyeongjo")
-    assert profile.to_dict()["font"] == "nanummyeongjo"
+    assert profile.dump()["font"] == "nanummyeongjo"
