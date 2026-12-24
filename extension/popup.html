@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>네이버 세션 전달</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <h1>네이버 세션 전달</h1>
+    <span id="badge" class="badge">확인 중</span>
+  </header>
+
+  <section id="login" class="card">
+    <h2>브라우저 로그인 상태</h2>
+    <ul class="checks">
+      <li>NID_AUT <span id="aut" class="mark">—</span></li>
+      <li>NID_SES <span id="ses" class="mark">—</span></li>
+    </ul>
+    <p id="expiry" class="muted">만료 확인 중…</p>
+    <p id="loginHint" class="hint hidden">네이버에 로그인돼 있지 않아요 — 브라우저에서 평소처럼 직접 로그인해 주세요.</p>
+  </section>
+
+  <section class="card">
+    <h2>마지막 전달</h2>
+    <p id="delivery" class="muted">아직 전달한 적이 없어요.</p>
+    <p id="error" class="error hidden"></p>
+  </section>
+
+  <div class="actions">
+    <button id="deliver" type="button">지금 전달</button>
+    <button id="options" type="button" class="secondary">옵션</button>
+  </div>
+  <p class="footnote">쿠키 값은 어디에도 저장·표시되지 않고, 이 PC의 로컬 수신기로만 보냅니다.</p>
+  <script src="popup.js"></script>
+</body>
+</html>
